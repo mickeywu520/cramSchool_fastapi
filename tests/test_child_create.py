@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.database import Base
 from app.models import Student, User
 from app.services import student_service
-from app.utils.exceptions import NotFoundException
+from app.utils.exceptions import ConflictException, NotFoundException
 
 
 class ChildCreateTest(unittest.IsolatedAsyncioTestCase):
@@ -51,6 +51,7 @@ class ChildCreateTest(unittest.IsolatedAsyncioTestCase):
                 "student_name": "老二",
                 "gender": "F",
                 "birth_date": date(2012, 3, 4),
+                "id_number": "F123456789",
                 "school": "school",
                 "grade": "3",
                 "class_name": "3A",
@@ -63,6 +64,33 @@ class ChildCreateTest(unittest.IsolatedAsyncioTestCase):
                 await db.execute(select(Student).where(Student.parent_user_id == parent_id))
             ).scalars().all()
             self.assertEqual(len(students), 2)
+            child = next(s for s in students if s.student_name == "老二")
+            self.assertEqual(child.followup_status, "待聯繫")
+            self.assertEqual(child.id_number, "F123456789")
+
+    async def test_rejects_more_than_three_children(self):
+        parent_id = await self._seed_parent()
+        async with self.sessions() as db:
+            for i in range(2):
+                await student_service.create_child(db, parent_id, {
+                    "student_name": f"小孩{i}",
+                    "gender": "M",
+                    "birth_date": date(2012, 3, 4),
+                    "id_number": f"A12345678{i}",
+                    "school": "school",
+                    "grade": "3",
+                })
+            await db.commit()
+        async with self.sessions() as db:
+            with self.assertRaises(ConflictException):
+                await student_service.create_child(db, parent_id, {
+                    "student_name": "第四位",
+                    "gender": "M",
+                    "birth_date": date(2012, 3, 4),
+                    "id_number": "A999999999",
+                    "school": "school",
+                    "grade": "3",
+                })
 
     async def test_rejects_user_without_parent_student(self):
         async with self.sessions() as db:
@@ -71,6 +99,7 @@ class ChildCreateTest(unittest.IsolatedAsyncioTestCase):
                     "student_name": "孤兒",
                     "gender": "M",
                     "birth_date": date(2012, 3, 4),
+                    "id_number": "A111111111",
                     "school": "school",
                     "grade": "3",
                 })

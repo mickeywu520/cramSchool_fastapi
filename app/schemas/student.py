@@ -35,6 +35,7 @@ class ChildCreateRequest(BaseModel):
     student_name: str = Field(..., max_length=50)
     gender: str
     birth_date: date
+    id_number: str = Field(..., max_length=20)
     school: str = Field(..., max_length=100)
     grade: str = Field(..., max_length=20)
     class_name: str | None = None

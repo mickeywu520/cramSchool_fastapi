@@ -130,7 +130,7 @@ async def list_student_registrations(
 ):
     query = (
         select(Student)
-        .options(selectinload(Student.user))
+        .options(selectinload(Student.user), selectinload(Student.parent_user))
         .order_by(Student.created_at.desc())
     )
     if search:
@@ -242,7 +242,13 @@ def _format_registration(s: Student) -> dict:
         "card_number": s.card_number,
         "followup_status": s.followup_status,
         "remark": s.remark,
-        "email": (s.user.email or s.id_number or "") if s.user else (s.id_number or ""),
+        # 學生以身分證登入時 own user 沒有 email，改用家長註冊信箱
+        "email": (
+            (s.user.email if s.user and s.user.email else None)
+            or (s.parent_user.email if s.parent_user else None)
+            or s.id_number
+            or ""
+        ),
         "created_at": s.created_at,
     }
 

@@ -2,7 +2,7 @@
 
 import json
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -15,7 +15,7 @@ from app.models.homework import HomeworkRecord
 from app.models.student import Student
 from app.models.teacher import Teacher
 from app.models.user import User
-from app.utils.exceptions import NotFoundException
+from app.utils.exceptions import ConflictException, NotFoundException
 
 
 async def get_student_by_user_id(
@@ -106,7 +106,7 @@ async def update_student(
 
 
 async def create_child(db: AsyncSession, user_id: int, data: dict) -> dict:
-    """家長新增第二個小孩：建立 Student 並綁定目前家長帳號。"""
+    """家長新增第二個小孩：建立 Student 並綁定目前家長帳號（最多 3 位）。"""
     existing = (
         await db.execute(
             select(Student)
@@ -117,11 +117,24 @@ async def create_child(db: AsyncSession, user_id: int, data: dict) -> dict:
     ).scalar_one_or_none()
     if existing is None:
         raise NotFoundException("找不到家長資料")
+    count = (
+        await db.execute(
+            select(func.count()).select_from(Student).where(Student.parent_user_id == user_id)
+        )
+    ).scalar_one()
+    if count >= 3:
+        raise ConflictException("每個家長帳號最多 3 位學生")
+    duplicate = (
+        await db.execute(select(Student.id).where(Student.id_number == data["id_number"]))
+    ).scalar_one_or_none()
+    if duplicate is not None:
+        raise ConflictException("此身分證字號已有學生使用")
     student = Student(
         parent_user_id=user_id,
         student_name=data["student_name"],
         gender=data["gender"],
         birth_date=data["birth_date"],
+        id_number=data["id_number"],
         school=data["school"],
         grade=data["grade"],
         class_name=data.get("class_name"),
@@ -132,7 +145,7 @@ async def create_child(db: AsyncSession, user_id: int, data: dict) -> dict:
         parent2_title=existing.parent2_title,
         parent2_phone=existing.parent2_phone,
         home_phone=existing.home_phone,
-        followup_status="在籍",
+        followup_status="待聯繫",
     )
     db.add(student)
     await db.flush()
