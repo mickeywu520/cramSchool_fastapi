@@ -101,6 +101,27 @@ class PunchIngestResponse(BaseModel):
     results: list[PunchIngestItemResult]
 
 
+class StudentPunchSummary(BaseModel):
+    student_id: int
+    student_name: str = ""
+    punch_count: int = 0
+    first_punch: str | None = None
+    last_punch: str | None = None
+
+
+class CoursePunchGroup(BaseModel):
+    course_id: int
+    course_name: str
+    start_time: str | None = None
+    end_time: str | None = None
+    students: list[StudentPunchSummary] = []
+
+
+class ClassroomPunchGroup(BaseModel):
+    classroom: str
+    courses: list[CoursePunchGroup] = []
+
+
 class AttendanceEventResponse(BaseModel):
     """當天所有打卡紀錄（逐筆）。"""
 

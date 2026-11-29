@@ -5,7 +5,7 @@ import math
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -146,6 +146,17 @@ def _taipei(value: datetime | None) -> datetime | None:
     if value.tzinfo is None:
         return value.replace(tzinfo=TAIPEI_TZ)
     return value.astimezone(TAIPEI_TZ)
+
+
+def _fmt_hhmm_dt(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    return _taipei(value).strftime("%H:%M")
+
+
+def _fmt_hhmm_text(value: object) -> str | None:
+    clock = _parse_clock(value)
+    return clock.strftime("%H:%M") if clock else None
 
 
 def _parse_clock(value: object) -> time | None:
@@ -809,6 +820,81 @@ async def ensure_class_attendance(
 
     await db.flush()
     return records
+
+
+async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[dict]:
+    """當天課程總覽：教室 → 課程 → 學生（含當天打卡次數與首末筆）。
+
+    教室取課程管理的 location，不看補課教室；學生取目前 active 選課。
+    """
+    rows = (
+        await db.execute(
+            select(Enrollment.student_id, Course)
+            .join(Course, Course.id == Enrollment.course_id)
+            .where(Enrollment.status == "active")
+            .order_by(Course.start_time.asc(), Course.id.asc())
+        )
+    ).all()
+    courses: dict[int, dict] = {}
+    for student_id, course in rows:
+        if not _course_on_date(course, punch_date):
+            continue
+        entry = courses.setdefault(course.id, {"course": course, "student_ids": []})
+        if student_id not in entry["student_ids"]:
+            entry["student_ids"].append(student_id)
+    if not courses:
+        return []
+
+    student_ids = {sid for entry in courses.values() for sid in entry["student_ids"]}
+    names = {
+        student.id: student.student_name
+        for student in (
+            await db.execute(select(Student).where(Student.id.in_(student_ids)))
+        ).scalars().all()
+    }
+
+    start = datetime.combine(punch_date, time.min, tzinfo=TAIPEI_TZ)
+    summary = {
+        student_id: (count, first, last)
+        for student_id, count, first, last in (
+            await db.execute(
+                select(
+                    PunchRawEvent.student_id,
+                    func.count(),
+                    func.min(PunchRawEvent.occurred_at),
+                    func.max(PunchRawEvent.occurred_at),
+                )
+                .where(PunchRawEvent.occurred_at >= start)
+                .where(PunchRawEvent.occurred_at < start + timedelta(days=1))
+                .where(PunchRawEvent.student_id.isnot(None))
+                .group_by(PunchRawEvent.student_id)
+            )
+        ).all()
+    }
+
+    groups: dict[str, list] = {}
+    for entry in courses.values():
+        course = entry["course"]
+        room = (course.location or "").strip() or "未設定教室"
+        students = []
+        for student_id in entry["student_ids"]:
+            count, first, last = summary.get(student_id, (0, None, None))
+            students.append({
+                "student_id": student_id,
+                "student_name": names.get(student_id, ""),
+                "punch_count": count,
+                "first_punch": _fmt_hhmm_dt(first),
+                "last_punch": _fmt_hhmm_dt(last),
+            })
+        students.sort(key=lambda item: item["student_name"])
+        groups.setdefault(room, []).append({
+            "course_id": course.id,
+            "course_name": course.name,
+            "start_time": _fmt_hhmm_text(course.start_time),
+            "end_time": _fmt_hhmm_text(course.end_time),
+            "students": students,
+        })
+    return [{"classroom": room, "courses": groups[room]} for room in sorted(groups)]
 
 
 async def get_daily_events(

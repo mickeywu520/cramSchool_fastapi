@@ -23,6 +23,7 @@ from app.models import (
 from app.schemas.punch import GcpPunchEvent
 from app.services.attendance_service import (
     TAIPEI_TZ,
+    get_attendance_overview,
     get_class_attendance,
     get_daily_events,
     ingest_events,
@@ -163,6 +164,27 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
             rows = await get_daily_events(db, self.day)
             self.assertEqual([r["classroom"] for r in rows], ["A教室", "B教室"])
             self.assertEqual(rows[0]["student_name"], "first")
+
+    async def test_overview_groups_by_course_location(self):
+        first_id, second_id, _, course_a, course_b = await self.seed()
+        async with self.sessions() as db:
+            course = await db.get(Course, course_a)
+            course.location = "302 教室"
+            await db.commit()
+            await ingest_events(db, [
+                self.event("ov1", f"{self.day.isoformat()}T18:05:00+08:00", "A1111111"),
+            ])
+            await db.commit()
+            overview = await get_attendance_overview(db, self.day)
+        self.assertEqual([g["classroom"] for g in overview], ["302 教室", "未設定教室"])
+        courses = {c["course_id"]: c for c in overview[0]["courses"]}
+        self.assertEqual(courses[course_a]["start_time"], "18:30")
+        students = {s["student_id"]: s for s in courses[course_a]["students"]}
+        self.assertEqual(students[first_id]["punch_count"], 1)
+        self.assertEqual(students[first_id]["first_punch"], "18:05")
+        self.assertEqual(students[second_id]["punch_count"], 0)
+        self.assertIsNone(students[second_id]["first_punch"])
+        self.assertEqual(overview[1]["courses"][0]["course_id"], course_b)
 
     async def test_late_absence_and_approved_leave(self):
         first_id, second_id, third_id, course_id, _ = await self.seed()
