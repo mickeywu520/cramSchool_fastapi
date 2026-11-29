@@ -781,7 +781,7 @@ async def _apply_session_content(db: AsyncSession, session, data) -> None:
     """把老師填寫的課程層內容套用到既有 session（保留 punch_generated 標記）。"""
     for field in (
         "tutoring_threshold", "class_progress", "class_homework",
-        "class_exam_scope", "class_announcements",
+        "class_exam_scope", "class_exam_today", "class_announcements",
     ):
         value = getattr(data, field, None)
         if value is not None:
@@ -823,6 +823,7 @@ async def create_session(
         class_progress=data.class_progress,
         class_homework=data.class_homework,
         class_exam_scope=data.class_exam_scope,
+        class_exam_today=data.class_exam_today,
         class_announcements=data.class_announcements,
         exam_columns=_exam_columns_json(data.exam_columns),
     )
@@ -1049,6 +1050,7 @@ async def _build_session_response(db: AsyncSession, session_id: int) -> SessionR
         class_progress=session.class_progress,
         class_homework=session.class_homework,
         class_exam_scope=session.class_exam_scope,
+        class_exam_today=session.class_exam_today,
         class_announcements=session.class_announcements,
         exam_columns=exam_cols,
         students=students,

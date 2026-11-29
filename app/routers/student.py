@@ -14,6 +14,7 @@ from app.middleware.auth_middleware import require_student
 from app.models.student import Student
 from app.models.user import User
 from app.schemas.student import (
+    ChildCreateRequest,
     CourseScoreHistory,
     CourseSummary,
     ExamScoreResponse,
@@ -59,6 +60,18 @@ async def get_my_students(
     """目前使用者（本人或家長）可存取的全部學生，供多學生切換。"""
     students = await student_service.get_students_for_user(db, current_user.id)
     return [await student_service.get_student_response(db, current_user.id, s.id) for s in students]
+
+
+@router.post("/children", response_model=StudentResponse, status_code=201)
+async def create_child(
+    data: ChildCreateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_student),
+):
+    """家長新增第二個小孩（沿用目前家長的聯絡資料）。"""
+    result = await student_service.create_child(db, current_user.id, data.model_dump())
+    await db.commit()
+    return result
 
 
 @router.get("/progress", response_model=ProgressResponse)

@@ -105,6 +105,40 @@ async def update_student(
     return await get_student_response(db, user_id, student.id)
 
 
+async def create_child(db: AsyncSession, user_id: int, data: dict) -> dict:
+    """家長新增第二個小孩：建立 Student 並綁定目前家長帳號。"""
+    existing = (
+        await db.execute(
+            select(Student)
+            .where(Student.parent_user_id == user_id)
+            .order_by(Student.id.asc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if existing is None:
+        raise NotFoundException("找不到家長資料")
+    student = Student(
+        parent_user_id=user_id,
+        student_name=data["student_name"],
+        gender=data["gender"],
+        birth_date=data["birth_date"],
+        school=data["school"],
+        grade=data["grade"],
+        class_name=data.get("class_name"),
+        parent_name=existing.parent_name,
+        parent_title=existing.parent_title,
+        phone=existing.phone,
+        parent2_name=existing.parent2_name,
+        parent2_title=existing.parent2_title,
+        parent2_phone=existing.parent2_phone,
+        home_phone=existing.home_phone,
+        followup_status="在籍",
+    )
+    db.add(student)
+    await db.flush()
+    return await get_student_response(db, user_id, student.id)
+
+
 async def get_progress(db: AsyncSession, user_id: int, student_id: int | None = None) -> dict:
     student = await get_student_by_user_id(db, user_id, student_id)
     # Get enrolled courses

@@ -29,6 +29,17 @@ class StudentResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ChildCreateRequest(BaseModel):
+    """家長新增小孩：家長欄位沿用同一家長既有資料。"""
+
+    student_name: str = Field(..., max_length=50)
+    gender: str
+    birth_date: date
+    school: str = Field(..., max_length=100)
+    grade: str = Field(..., max_length=20)
+    class_name: str | None = None
+
+
 class StudentUpdateRequest(BaseModel):
     student_name: str | None = Field(None, max_length=50)
     gender: str | None = None

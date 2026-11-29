@@ -35,6 +35,7 @@ class SessionCreateRequest(BaseModel):
     class_progress: str | None = None
     class_homework: str | None = None
     class_exam_scope: str | None = None
+    class_exam_today: str | None = None
     class_announcements: str | None = None
     exam_columns: list[ExamColumnDef] = []
     students: list[StudentSessionData] = []
@@ -46,6 +47,7 @@ class SessionUpdateRequest(BaseModel):
     class_progress: str | None = None
     class_homework: str | None = None
     class_exam_scope: str | None = None
+    class_exam_today: str | None = None
     class_announcements: str | None = None
     exam_columns: list[ExamColumnDef] | None = None
     students: list[StudentSessionData] | None = None
@@ -95,6 +97,7 @@ class SessionResponse(BaseModel):
     class_progress: str | None = None
     class_homework: str | None = None
     class_exam_scope: str | None = None
+    class_exam_today: str | None = None
     class_announcements: str | None = None
     exam_columns: list[ExamColumnDef] = []
     students: list[StudentSessionResponse] = []

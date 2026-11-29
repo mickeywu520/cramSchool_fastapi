@@ -19,6 +19,7 @@ class CommunicationCourseSession(Base):
     class_progress: Mapped[str | None] = mapped_column(Text, nullable=True)
     class_homework: Mapped[str | None] = mapped_column(Text, nullable=True)
     class_exam_scope: Mapped[str | None] = mapped_column(Text, nullable=True)
+    class_exam_today: Mapped[str | None] = mapped_column(Text, nullable=True)
     class_announcements: Mapped[str | None] = mapped_column(Text, nullable=True)
     exam_columns: Mapped[str | None] = mapped_column(Text, nullable=True)
     punch_generated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

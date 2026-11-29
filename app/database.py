@@ -89,6 +89,7 @@ async def _add_missing_columns():
         },
         "communication_course_sessions": {
             "punch_generated": "BOOLEAN NOT NULL DEFAULT 0",
+            "class_exam_today": "TEXT",
         },
         "punch_raw_events": {
             "source_sub_code": "INTEGER",

@@ -292,6 +292,7 @@ def _format_student_entry(
         "class_progress": session.class_progress if session else None,
         "class_homework": session.class_homework if session else None,
         "class_exam_scope": session.class_exam_scope if session else None,
+        "class_exam_today": session.class_exam_today if session else None,
         "class_announcements": session.class_announcements if session else None,
         "arrival_time": arrival_time,
         "departure_time": departure_time,
