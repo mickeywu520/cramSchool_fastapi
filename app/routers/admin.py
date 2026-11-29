@@ -214,7 +214,8 @@ async def update_student_registration(
     student = result.scalar_one_or_none()
     if not student:
         raise HTTPException(status_code=404, detail="找不到此學生")
-    update_data = data.model_dump(exclude_none=True)
+    # exclude_unset：前端明確送 null 代表「清除」，不可被當成「沒帶這個欄位」跳過
+    update_data = data.model_dump(exclude_unset=True)
     for key, value in update_data.items():
         setattr(student, key, value)
     await db.commit()
