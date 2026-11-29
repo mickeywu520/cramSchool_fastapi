@@ -117,8 +117,8 @@ class CoursePunchGroup(BaseModel):
     students: list[StudentPunchSummary] = []
 
 
-class ClassroomPunchGroup(BaseModel):
-    classroom: str
+class BranchPunchGroup(BaseModel):
+    branch: str
     courses: list[CoursePunchGroup] = []
 
 

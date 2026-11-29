@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.database import Base
 from app.models import (
     AttendanceDaily,
+    Branch,
     ClassAttendance,
     CommunicationCourseSession,
     CommunicationSessionStudent,
@@ -165,18 +166,21 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([r["classroom"] for r in rows], ["A教室", "B教室"])
             self.assertEqual(rows[0]["student_name"], "first")
 
-    async def test_overview_groups_by_course_location(self):
+    async def test_overview_groups_by_course_branch(self):
         first_id, second_id, _, course_a, course_b = await self.seed()
         async with self.sessions() as db:
+            branch = Branch(name="南工教室")
+            db.add(branch)
+            await db.flush()
             course = await db.get(Course, course_a)
-            course.location = "302 教室"
+            course.branch_id = branch.id
             await db.commit()
             await ingest_events(db, [
                 self.event("ov1", f"{self.day.isoformat()}T18:05:00+08:00", "A1111111"),
             ])
             await db.commit()
             overview = await get_attendance_overview(db, self.day)
-        self.assertEqual([g["classroom"] for g in overview], ["302 教室", "未設定教室"])
+        self.assertEqual([g["branch"] for g in overview], ["南工教室", "未設定分校"])
         courses = {c["course_id"]: c for c in overview[0]["courses"]}
         self.assertEqual(courses[course_a]["start_time"], "18:30")
         students = {s["student_id"]: s for s in courses[course_a]["students"]}

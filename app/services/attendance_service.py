@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.attendance import AttendanceDaily, ClassAttendance, PunchRawEvent
+from app.models.branch import Branch
 from app.models.communication_session import (
     CommunicationCourseSession,
     CommunicationSessionStudent,
@@ -823,9 +824,10 @@ async def ensure_class_attendance(
 
 
 async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[dict]:
-    """當天課程總覽：教室 → 課程 → 學生（含當天打卡次數與首末筆）。
+    """當天課程總覽：分校 → 課程 → 學生（含當天打卡次數與首末筆）。
 
-    教室取課程管理的 location，不看補課教室；學生取目前 active 選課。
+    分校取課程的 branch_id（分校管理），不看課程地點或補課教室；
+    學生取目前 active 選課。
     """
     rows = (
         await db.execute(
@@ -852,6 +854,15 @@ async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[di
             await db.execute(select(Student).where(Student.id.in_(student_ids)))
         ).scalars().all()
     }
+    branch_ids = {entry["course"].branch_id for entry in courses.values() if entry["course"].branch_id}
+    branch_names: dict[int, str] = {}
+    if branch_ids:
+        branch_names = {
+            branch.id: branch.name
+            for branch in (
+                await db.execute(select(Branch).where(Branch.id.in_(branch_ids)))
+            ).scalars().all()
+        }
 
     start = datetime.combine(punch_date, time.min, tzinfo=TAIPEI_TZ)
     summary = {
@@ -875,7 +886,7 @@ async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[di
     groups: dict[str, list] = {}
     for entry in courses.values():
         course = entry["course"]
-        room = (course.location or "").strip() or "未設定教室"
+        branch = branch_names.get(course.branch_id) or "未設定分校"
         students = []
         for student_id in entry["student_ids"]:
             count, first, last = summary.get(student_id, (0, None, None))
@@ -887,14 +898,14 @@ async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[di
                 "last_punch": _fmt_hhmm_dt(last),
             })
         students.sort(key=lambda item: item["student_name"])
-        groups.setdefault(room, []).append({
+        groups.setdefault(branch, []).append({
             "course_id": course.id,
             "course_name": course.name,
             "start_time": _fmt_hhmm_text(course.start_time),
             "end_time": _fmt_hhmm_text(course.end_time),
             "students": students,
         })
-    return [{"classroom": room, "courses": groups[room]} for room in sorted(groups)]
+    return [{"branch": branch, "courses": groups[branch]} for branch in sorted(groups)]
 
 
 async def get_daily_events(

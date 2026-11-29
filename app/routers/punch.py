@@ -26,8 +26,8 @@ from app.models.user import User
 from app.schemas.punch import (
     AttendanceDailyResponse,
     AttendanceEventResponse,
+    BranchPunchGroup,
     ClassAttendanceResponse,
-    ClassroomPunchGroup,
     PunchIngestRequest,
     PunchIngestResponse,
 )
@@ -103,13 +103,13 @@ async def get_daily_attendance(
     ]
 
 
-@router.get("/attendance/overview", response_model=list[ClassroomPunchGroup])
+@router.get("/attendance/overview", response_model=list[BranchPunchGroup])
 async def get_attendance_overview(
     punch_date: date = Query(..., description="查詢日期 YYYY-MM-DD"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_teacher_or_admin),
 ):
-    """教室 → 課程 → 學生（教室取課程管理的上課地點）。"""
+    """分校 → 課程 → 學生（分校取課程的 branch_id）。"""
     return await attendance_service.get_attendance_overview(db, punch_date)
 
 
