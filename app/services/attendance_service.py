@@ -652,6 +652,7 @@ async def ingest_events(db: AsyncSession, events: list[GcpPunchEvent]) -> list[d
                     event_code=event.event.event_code.upper() if event.event.event_code else None,
                     source_sub_code=event.device.source_sub_code,
                     port_number=event.device.port_number,
+                    classroom=(event.device.classroom or event.classroom or None),
                     raw_message=event.raw_message or None,
                 )
                 db.add(raw)
@@ -808,6 +809,39 @@ async def ensure_class_attendance(
 
     await db.flush()
     return records
+
+
+async def get_daily_events(
+    db: AsyncSession,
+    punch_date: date,
+    student_id: int | None = None,
+) -> list[dict]:
+    """當天所有打卡紀錄（逐筆），含打卡機回報的教室。"""
+    start = datetime.combine(punch_date, time.min, tzinfo=TAIPEI_TZ)
+    query = (
+        select(PunchRawEvent, Student)
+        .outerjoin(Student, Student.id == PunchRawEvent.student_id)
+        .where(PunchRawEvent.occurred_at >= start)
+        .where(PunchRawEvent.occurred_at < start + timedelta(days=1))
+        .order_by(PunchRawEvent.occurred_at.asc())
+    )
+    if student_id is not None:
+        query = query.where(PunchRawEvent.student_id == student_id)
+    rows = (await db.execute(query)).all()
+    return [
+        {
+            "id": raw.id,
+            "event_id": raw.event_id,
+            "student_id": raw.student_id,
+            "student_name": student.student_name if student else None,
+            "card_number": student.card_number if student else None,
+            "occurred_at": raw.occurred_at.isoformat() if raw.occurred_at else None,
+            "classroom": raw.classroom,
+            "event_code": raw.event_code,
+            "class_attendance_id": raw.class_attendance_id,
+        }
+        for raw, student in rows
+    ]
 
 
 async def get_class_attendance(

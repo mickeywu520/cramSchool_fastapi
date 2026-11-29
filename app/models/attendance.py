@@ -27,6 +27,7 @@ class PunchRawEvent(Base):
     event_code: Mapped[str | None] = mapped_column(String(16), nullable=True)
     source_sub_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
     port_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    classroom: Mapped[str | None] = mapped_column(String(50), nullable=True)
     raw_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     class_attendance_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("class_attendance.id"), nullable=True, index=True

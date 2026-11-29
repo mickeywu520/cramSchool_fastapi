@@ -93,6 +93,7 @@ async def _add_missing_columns():
         "punch_raw_events": {
             "source_sub_code": "INTEGER",
             "port_number": "INTEGER",
+            "classroom": "VARCHAR(50)",
             "class_attendance_id": "INTEGER REFERENCES class_attendance(id)",
         },
         "leave_applications": {

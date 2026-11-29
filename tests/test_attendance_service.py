@@ -24,6 +24,7 @@ from app.schemas.punch import GcpPunchEvent
 from app.services.attendance_service import (
     TAIPEI_TZ,
     get_class_attendance,
+    get_daily_events,
     ingest_events,
 )
 from app.services.communication_service import get_session_entries
@@ -145,6 +146,23 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results[0]["status"], "duplicate")
             self.assertFalse(results[0]["stored"])
             self.assertEqual(await db.scalar(select(func.count()).select_from(PunchRawEvent)), 1)
+
+    async def test_classroom_from_punch_protocol_is_stored(self):
+        await self.seed()
+        device_room = self.event(
+            "room-device", f"{self.day.isoformat()}T18:00:00+08:00", "A1111111"
+        )
+        device_room.device.classroom = "A教室"
+        top_room = self.event(
+            "room-top", f"{self.day.isoformat()}T18:05:00+08:00", "A1111111"
+        )
+        top_room.classroom = "B教室"
+        async with self.sessions() as db:
+            await ingest_events(db, [device_room, top_room])
+            await db.commit()
+            rows = await get_daily_events(db, self.day)
+            self.assertEqual([r["classroom"] for r in rows], ["A教室", "B教室"])
+            self.assertEqual(rows[0]["student_name"], "first")
 
     async def test_late_absence_and_approved_leave(self):
         first_id, second_id, third_id, course_id, _ = await self.seed()

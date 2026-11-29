@@ -10,7 +10,7 @@
 """
 
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, Header, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -25,6 +25,7 @@ from app.models.student import Student
 from app.models.user import User
 from app.schemas.punch import (
     AttendanceDailyResponse,
+    AttendanceEventResponse,
     ClassAttendanceResponse,
     PunchIngestRequest,
     PunchIngestResponse,
@@ -101,6 +102,17 @@ async def get_daily_attendance(
     ]
 
 
+@router.get("/attendance/events", response_model=list[AttendanceEventResponse])
+async def get_attendance_events(
+    punch_date: date = Query(..., description="查詢日期 YYYY-MM-DD"),
+    student_id: int | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_teacher_or_admin),
+):
+    """當天所有打卡紀錄（逐筆），含打卡機回報的教室。"""
+    return await attendance_service.get_daily_events(db, punch_date, student_id=student_id)
+
+
 @router.get("/student/attendance", response_model=list[AttendanceDailyResponse])
 async def get_my_attendance(
     date_from: date | None = Query(None, description="起始日 YYYY-MM-DD"),
@@ -133,6 +145,19 @@ async def get_my_attendance(
         }
         for d in rows
     ]
+
+
+@router.get("/student/attendance/events", response_model=list[AttendanceEventResponse])
+async def get_my_attendance_events(
+    punch_date: date | None = Query(None, description="查詢日期 YYYY-MM-DD，預設今天"),
+    student_id: int | None = Query(None, description="家長多小孩時指定"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_student),
+):
+    student = await student_service.get_student_by_user_id(db, current_user.id, student_id)
+    return await attendance_service.get_daily_events(
+        db, punch_date or _today_taipei(), student_id=student.id
+    )
 
 
 @router.get("/attendance/class", response_model=list[ClassAttendanceResponse])

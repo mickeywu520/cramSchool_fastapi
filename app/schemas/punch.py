@@ -10,6 +10,7 @@ class PunchDevice(BaseModel):
     ip: str = ""
     source_sub_code: int | None = None
     port_number: int | None = None
+    classroom: str | None = None
 
     model_config = {"extra": "ignore"}
 
@@ -62,6 +63,8 @@ class GcpPunchEvent(BaseModel):
     message_type: str = "punch_event"
     occurred_at: str
     received_at: str | None = None
+    # 打卡機所在教室；新版放 device.classroom，這裡保留最外層寫法
+    classroom: str | None = None
     device: PunchDevice = Field(default_factory=PunchDevice)
     event: PunchEventInfo = Field(default_factory=PunchEventInfo)
     card: PunchCard
@@ -96,6 +99,20 @@ class PunchIngestResponse(BaseModel):
     received: int
     stored: int
     results: list[PunchIngestItemResult]
+
+
+class AttendanceEventResponse(BaseModel):
+    """當天所有打卡紀錄（逐筆）。"""
+
+    id: int
+    event_id: str
+    student_id: int | None = None
+    student_name: str | None = None
+    card_number: str | None = None
+    occurred_at: str | None = None
+    classroom: str | None = None
+    event_code: str | None = None
+    class_attendance_id: int | None = None
 
 
 class AttendanceDailyResponse(BaseModel):
