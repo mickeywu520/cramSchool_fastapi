@@ -2,6 +2,7 @@
 
 import logging
 import math
+import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 
@@ -22,6 +23,7 @@ from app.models.leave import LeaveApplication
 from app.models.makeup import MakeupClass
 from app.models.student import Student
 from app.schemas.punch import GcpPunchEvent
+from app.utils.exceptions import NotFoundException, ValidationException
 
 logger = logging.getLogger(__name__)
 
@@ -362,11 +364,12 @@ async def _find_occurrence(
     db: AsyncSession,
     student_id: int,
     occurred_at: datetime,
+    course_id: int | None = None,
 ) -> ClassOccurrence | None:
     day = occurred_at.astimezone(TAIPEI_TZ).date()
     # 跨午夜防呆：同時載入「前一天」場次，讓 23:00 跨到隔天結束的課程也能被命中
-    occurrences = await _load_occurrences(db, student_id, day - timedelta(days=1))
-    occurrences += await _load_occurrences(db, student_id, day)
+    occurrences = await _load_occurrences(db, student_id, day - timedelta(days=1), course_id)
+    occurrences += await _load_occurrences(db, student_id, day, course_id)
     if not occurrences:
         return None
     occurrences.sort(key=lambda item: item.start_at)
@@ -939,6 +942,80 @@ async def get_daily_events(
         }
         for raw, student in rows
     ]
+
+
+async def create_manual_punch(
+    db: AsyncSession,
+    student_id: int,
+    punch_date: date,
+    punch_time: str,
+    course_id: int | None,
+    operator: str,
+) -> dict:
+    """老師手動補打卡：建立一筆 MANUAL 紀錄，並套用到當天課程出席。
+
+    刷卡機的原始紀錄不可修改；忘記打卡一律新增一筆，保留 who/when。
+    """
+    clock = _parse_clock(punch_time)
+    if clock is None:
+        raise ValidationException("時間格式需為 HH:MM")
+    student = await _student_by_id(db, student_id)
+    if student is None:
+        raise NotFoundException("找不到學生")
+
+    occurred_at = _combine_local(punch_date, clock)
+    classroom = None
+    if course_id is not None:
+        course = await db.get(Course, course_id)
+        if course is not None:
+            branch = await db.get(Branch, course.branch_id) if course.branch_id else None
+            classroom = branch.name if branch else course.location
+
+    raw = PunchRawEvent(
+        event_id=f"manual-{uuid.uuid4()}",
+        student_id=student.id,
+        occurred_at=occurred_at,
+        event_code="MANUAL",
+        classroom=classroom,
+        receiver_id="manual",
+        raw_message=f"manual by {operator}",
+    )
+    db.add(raw)
+    await db.flush()
+
+    record = None
+    await _update_daily(db, student.id, occurred_at, None)
+    occurrence = await _find_occurrence(db, student.id, occurred_at, course_id=course_id)
+    if occurrence is not None:
+        record = await _get_or_create_class_record(db, student.id, occurrence)
+        first_punch = _taipei(record.first_punch)
+        if first_punch is None or occurred_at < first_punch:
+            record.first_punch = occurred_at
+        last_punch = _taipei(record.last_punch)
+        if last_punch is None or occurred_at > last_punch:
+            record.last_punch = occurred_at
+        record.punch_count = (record.punch_count or 0) + 1
+        record.status, record.late_minutes = _status_for_punch(
+            occurrence,
+            _taipei(record.first_punch) or occurred_at,
+        )
+        record.leave_id = None
+        raw.class_attendance_id = record.id
+        await db.flush()
+        await _ensure_communication_session(db, student, record, occurrence)
+
+    await db.flush()
+    return {
+        "id": raw.id,
+        "event_id": raw.event_id,
+        "student_id": student.id,
+        "student_name": student.student_name,
+        "card_number": student.card_number,
+        "occurred_at": occurred_at.isoformat(),
+        "classroom": classroom,
+        "event_code": "MANUAL",
+        "class_attendance_id": record.id if record else None,
+    }
 
 
 async def get_class_attendance(

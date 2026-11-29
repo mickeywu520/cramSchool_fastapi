@@ -24,11 +24,13 @@ from app.models import (
 from app.schemas.punch import GcpPunchEvent
 from app.services.attendance_service import (
     TAIPEI_TZ,
+    create_manual_punch,
     get_attendance_overview,
     get_class_attendance,
     get_daily_events,
     ingest_events,
 )
+from app.utils.exceptions import ValidationException
 from app.services.communication_service import get_session_entries
 
 
@@ -189,6 +191,41 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(students[second_id]["punch_count"], 0)
         self.assertIsNone(students[second_id]["first_punch"])
         self.assertEqual(overview[1]["courses"][0]["course_id"], course_b)
+
+    async def test_manual_punch_creates_record_and_counts(self):
+        first_id, _, _, course_a, _ = await self.seed()
+        async with self.sessions() as db:
+            result = await create_manual_punch(
+                db, first_id, self.day, "18:35", course_a, "teacher@test"
+            )
+            await db.commit()
+            self.assertEqual(result["event_code"], "MANUAL")
+            self.assertIsNotNone(result["class_attendance_id"])
+            raw = (
+                await db.execute(select(PunchRawEvent).where(PunchRawEvent.id == result["id"]))
+            ).scalar_one()
+            self.assertEqual(raw.raw_message, "manual by teacher@test")
+            daily = (
+                await db.execute(
+                    select(AttendanceDaily).where(AttendanceDaily.student_id == first_id)
+                )
+            ).scalar_one()
+            self.assertEqual(daily.punch_count, 1)
+            overview = await get_attendance_overview(db, self.day)
+            students = {
+                s["student_id"]: s
+                for group in overview
+                for course in group["courses"]
+                for s in course["students"]
+            }
+            self.assertEqual(students[first_id]["punch_count"], 1)
+            self.assertEqual(students[first_id]["first_punch"], "18:35")
+
+    async def test_manual_punch_rejects_bad_time(self):
+        first_id, _, _, course_a, _ = await self.seed()
+        async with self.sessions() as db:
+            with self.assertRaises(ValidationException):
+                await create_manual_punch(db, first_id, self.day, "25:99", course_a, "teacher")
 
     async def test_late_absence_and_approved_leave(self):
         first_id, second_id, third_id, course_id, _ = await self.seed()

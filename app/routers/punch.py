@@ -28,6 +28,7 @@ from app.schemas.punch import (
     AttendanceEventResponse,
     BranchPunchGroup,
     ClassAttendanceResponse,
+    ManualPunchRequest,
     PunchIngestRequest,
     PunchIngestResponse,
 )
@@ -111,6 +112,26 @@ async def get_attendance_overview(
 ):
     """分校 → 課程 → 學生（分校取課程的 branch_id）。"""
     return await attendance_service.get_attendance_overview(db, punch_date)
+
+
+@router.post("/attendance/manual", response_model=AttendanceEventResponse, status_code=201)
+async def create_manual_punch(
+    data: ManualPunchRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_teacher_or_admin),
+):
+    """老師手動補打卡（忘記刷卡時使用）；刷卡機原始紀錄不提供修改。"""
+    operator = current_user.email or f"user:{current_user.id}"
+    result = await attendance_service.create_manual_punch(
+        db,
+        data.student_id,
+        data.punch_date,
+        data.punch_time,
+        data.course_id,
+        operator,
+    )
+    await db.commit()
+    return result
 
 
 @router.get("/attendance/events", response_model=list[AttendanceEventResponse])

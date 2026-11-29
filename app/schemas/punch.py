@@ -1,5 +1,7 @@
 """Punch clock schemas - mirror Rust receiver GcpPunchEvent (tolerant)."""
 
+from datetime import date
+
 from pydantic import BaseModel, Field
 
 
@@ -120,6 +122,13 @@ class CoursePunchGroup(BaseModel):
 class BranchPunchGroup(BaseModel):
     branch: str
     courses: list[CoursePunchGroup] = []
+
+
+class ManualPunchRequest(BaseModel):
+    student_id: int
+    punch_date: date
+    punch_time: str
+    course_id: int | None = None
 
 
 class AttendanceEventResponse(BaseModel):
