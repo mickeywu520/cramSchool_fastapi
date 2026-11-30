@@ -17,6 +17,7 @@ class StudentSessionData(BaseModel):
     homework: str | None = None
     vocab: str | None = "優異"
     exam_scope: str | None = None
+    exam_today: str | None = None
     announcements: str | None = None
     handout_status: str | None = None
     homework_material: str | None = None
@@ -63,6 +64,7 @@ class StudentSessionResponse(BaseModel):
     homework: str | None = None
     vocab: str | None = "優異"
     exam_scope: str | None = None
+    exam_today: str | None = None
     announcements: str | None = None
     handout_status: str | None = None
     homework_material: str | None = None

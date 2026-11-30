@@ -729,6 +729,7 @@ def _add_student_records(db: AsyncSession, session, data) -> None:
             homework=sd.homework,
             vocab=sd.vocab,
             exam_scope=sd.exam_scope,
+            exam_today=sd.exam_today,
             announcements=sd.announcements,
             handout_status=sd.handout_status,
             homework_material=sd.homework_material,
@@ -770,6 +771,7 @@ async def _replace_student_records(db: AsyncSession, session, data) -> None:
         rec.homework = sd.homework
         rec.vocab = sd.vocab
         rec.exam_scope = sd.exam_scope
+        rec.exam_today = sd.exam_today
         rec.announcements = sd.announcements
         rec.handout_status = sd.handout_status
         rec.homework_material = sd.homework_material
@@ -1021,6 +1023,7 @@ async def _build_session_response(db: AsyncSession, session_id: int) -> SessionR
             homework=sr.homework,
             vocab=sr.vocab,
             exam_scope=sr.exam_scope,
+            exam_today=sr.exam_today,
             announcements=sr.announcements,
             handout_status=sr.handout_status,
             homework_material=sr.homework_material,

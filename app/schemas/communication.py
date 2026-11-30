@@ -21,7 +21,17 @@ class StudentSessionEntry(BaseModel):
     class_progress: str | None = None
     class_homework: str | None = None
     class_exam_scope: str | None = None
+    class_exam_today: str | None = None
     class_announcements: str | None = None
+    progress: str | None = None
+    homework: str | None = None
+    exam_scope: str | None = None
+    exam_today: str | None = None
+    announcements: str | None = None
+    vocab: str | None = None
+    handout_status: str | None = None
+    homework_material: str | None = None
+    homework_workbook: str | None = None
     arrival_time: str | None = None
     departure_time: str | None = None
     handout_status: str | None = None

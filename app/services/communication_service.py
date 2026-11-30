@@ -297,6 +297,7 @@ def _format_student_entry(
         "progress": r.progress,
         "homework": r.homework,
         "exam_scope": r.exam_scope,
+        "exam_today": r.exam_today,
         "announcements": r.announcements,
         "arrival_time": arrival_time,
         "departure_time": departure_time,

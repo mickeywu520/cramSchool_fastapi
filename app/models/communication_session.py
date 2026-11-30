@@ -51,6 +51,7 @@ class CommunicationSessionStudent(Base):
     homework: Mapped[str | None] = mapped_column(Text, nullable=True)
     vocab: Mapped[str | None] = mapped_column(String(10), nullable=True, default="優異")
     exam_scope: Mapped[str | None] = mapped_column(Text, nullable=True)
+    exam_today: Mapped[str | None] = mapped_column(Text, nullable=True)
     announcements: Mapped[str | None] = mapped_column(Text, nullable=True)
     handout_status: Mapped[str | None] = mapped_column(String(10), nullable=True, default=None)
     homework_material: Mapped[str | None] = mapped_column(String(10), nullable=True, default=None)

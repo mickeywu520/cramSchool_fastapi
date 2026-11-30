@@ -82,6 +82,7 @@ async def _add_missing_columns():
             "reschedule_date": "DATE",
             "homework_material": "VARCHAR(10)",
             "homework_workbook": "VARCHAR(10)",
+            "exam_today": "TEXT",
         },
         "banners": {
             "subtitle": "VARCHAR(200)",

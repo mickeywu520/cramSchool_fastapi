@@ -18,6 +18,7 @@ from app.models import (
     Student,
 )
 from app.routers.admin import _apply_session_content, _build_session_response
+from app.schemas.communication import StudentSessionEntry
 from app.schemas.communication_session import SessionCreateRequest, StudentSessionData
 from app.services import communication_service
 from app.services.attendance_service import TAIPEI_TZ
@@ -160,6 +161,40 @@ class CommunicationVisibilityTest(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db:
             response = await _build_session_response(db, session_id)
             self.assertEqual([s.student_id for s in response.students], [student_id])
+
+    async def test_parent_entry_keeps_per_student_fields(self):
+        """家長端 schema 不可把逐生欄位吃掉（Pydantic 預設忽略多餘欄位）。"""
+        student_id, course_id = await self.seed()
+        async with self.sessions() as db:
+            session = CommunicationCourseSession(course_id=course_id, entry_date=self.day)
+            db.add(session)
+            await db.flush()
+            await _apply_session_content(db, session, SessionCreateRequest(
+                course_id=course_id,
+                entry_date=self.day,
+                class_exam_scope="class next",
+                class_exam_today="class today",
+                students=[StudentSessionData(
+                    student_id=student_id,
+                    progress="p",
+                    homework="h",
+                    exam_scope="next",
+                    exam_today="today",
+                    announcements="a",
+                )],
+            ))
+            await db.commit()
+
+        async with self.sessions() as db:
+            entries = await communication_service.get_session_entries(db, student_id)
+            self.assertEqual(len(entries), 1)
+            entry = StudentSessionEntry(**entries[0])
+            self.assertEqual(entry.progress, "p")
+            self.assertEqual(entry.homework, "h")
+            self.assertEqual(entry.exam_scope, "next")
+            self.assertEqual(entry.exam_today, "today")
+            self.assertEqual(entry.announcements, "a")
+            self.assertEqual(entry.class_exam_today, "class today")
 
     async def test_parent_view_hides_dropped_course(self):
         student_id, course_id = await self.seed()
