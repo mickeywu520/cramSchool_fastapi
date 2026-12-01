@@ -182,7 +182,9 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
             ])
             await db.commit()
             overview = await get_attendance_overview(db, self.day)
-        self.assertEqual([g["branch"] for g in overview], ["南工教室", "未設定分校"])
+        self.assertEqual(
+            [g["branch"] for g in overview], ["南工教室", "未設定分校", "其他類別"]
+        )
         courses = {c["course_id"]: c for c in overview[0]["courses"]}
         self.assertEqual(courses[course_a]["start_time"], "18:30")
         students = {s["student_id"]: s for s in courses[course_a]["students"]}
@@ -226,6 +228,44 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db:
             with self.assertRaises(ValidationException):
                 await create_manual_punch(db, first_id, self.day, "25:99", course_a, "teacher")
+
+    async def test_overview_other_category_lists_students_without_course(self):
+        first_id, _, _, _, _ = await self.seed()
+        async with self.sessions() as db:
+            extra = self.student("extra", "A4444444")
+            db.add(extra)
+            await db.commit()
+            await ingest_events(db, [
+                self.event("other1", f"{self.day.isoformat()}T12:00:00+08:00", "A4444444"),
+            ])
+            await db.commit()
+            overview = await get_attendance_overview(db, self.day)
+
+        other = overview[-1]
+        self.assertEqual(other["branch"], "其他類別")
+        self.assertIsNone(other["courses"][0]["course_id"])
+        students = {s["student_id"]: s for s in other["courses"][0]["students"]}
+        self.assertEqual(list(students), [extra.id])
+        self.assertEqual(students[extra.id]["punch_count"], 1)
+        self.assertEqual(students[extra.id]["first_punch"], "12:00")
+        # 有課的學生不重複列在「其他類別」
+        self.assertNotIn(first_id, students)
+
+    async def test_manual_punch_without_course_uses_selected_branch(self):
+        async with self.sessions() as db:
+            extra = self.student("extra", "A4444444")
+            branch = Branch(name="自習室")
+            db.add_all([extra, branch])
+            await db.flush()
+            result = await create_manual_punch(
+                db, extra.id, self.day, "14:20", None, "teacher", branch_id=branch.id
+            )
+            await db.commit()
+            self.assertEqual(result["classroom"], "自習室")
+            self.assertIsNone(result["class_attendance_id"])
+            overview = await get_attendance_overview(db, self.day)
+            other = overview[-1]
+            self.assertEqual([s["student_id"] for s in other["courses"][0]["students"]], [extra.id])
 
     async def test_late_absence_and_approved_leave(self):
         first_id, second_id, third_id, course_id, _ = await self.seed()

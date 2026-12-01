@@ -847,16 +847,15 @@ async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[di
         entry = courses.setdefault(course.id, {"course": course, "student_ids": []})
         if student_id not in entry["student_ids"]:
             entry["student_ids"].append(student_id)
-    if not courses:
-        return []
-
     student_ids = {sid for entry in courses.values() for sid in entry["student_ids"]}
-    names = {
-        student.id: student.student_name
-        for student in (
-            await db.execute(select(Student).where(Student.id.in_(student_ids)))
-        ).scalars().all()
-    }
+    names = {}
+    if student_ids:
+        names = {
+            student.id: student.student_name
+            for student in (
+                await db.execute(select(Student).where(Student.id.in_(student_ids)))
+            ).scalars().all()
+        }
     branch_ids = {entry["course"].branch_id for entry in courses.values() if entry["course"].branch_id}
     branch_names: dict[int, str] = {}
     if branch_ids:
@@ -908,7 +907,37 @@ async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[di
             "end_time": _fmt_hhmm_text(course.end_time),
             "students": students,
         })
-    return [{"branch": branch, "courses": groups[branch]} for branch in sorted(groups)]
+    # 有刷卡但當天沒有任何課程的學生（自習）→ 其他類別
+    other_ids = sorted(set(summary) - student_ids)
+    other_students = []
+    for student_id in other_ids:
+        count, first, last = summary[student_id]
+        name = names.get(student_id)
+        if name is None:
+            student = await db.get(Student, student_id)
+            name = student.student_name if student else ""
+            names[student_id] = name
+        other_students.append({
+            "student_id": student_id,
+            "student_name": name,
+            "punch_count": count,
+            "first_punch": _fmt_hhmm_dt(first),
+            "last_punch": _fmt_hhmm_dt(last),
+        })
+    other_students.sort(key=lambda item: item["student_name"])
+
+    result = [{"branch": branch, "courses": groups[branch]} for branch in sorted(groups)]
+    result.append({
+        "branch": "其他類別",
+        "courses": [{
+            "course_id": None,
+            "course_name": "無課程（自習／補登）",
+            "start_time": None,
+            "end_time": None,
+            "students": other_students,
+        }],
+    })
+    return result
 
 
 async def get_daily_events(
@@ -951,6 +980,7 @@ async def create_manual_punch(
     punch_time: str,
     course_id: int | None,
     operator: str,
+    branch_id: int | None = None,
 ) -> dict:
     """老師手動補打卡：建立一筆 MANUAL 紀錄，並套用到當天課程出席。
 
@@ -970,6 +1000,10 @@ async def create_manual_punch(
         if course is not None:
             branch = await db.get(Branch, course.branch_id) if course.branch_id else None
             classroom = branch.name if branch else course.location
+    else:
+        # 其他類別（無課程）由老師選分校，沒選就標「其他類別」
+        branch = await db.get(Branch, branch_id) if branch_id else None
+        classroom = branch.name if branch else "其他類別"
 
     raw = PunchRawEvent(
         event_id=f"manual-{uuid.uuid4()}",

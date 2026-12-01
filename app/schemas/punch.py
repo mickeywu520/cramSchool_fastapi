@@ -112,7 +112,7 @@ class StudentPunchSummary(BaseModel):
 
 
 class CoursePunchGroup(BaseModel):
-    course_id: int
+    course_id: int | None = None
     course_name: str
     start_time: str | None = None
     end_time: str | None = None
@@ -129,6 +129,7 @@ class ManualPunchRequest(BaseModel):
     punch_date: date
     punch_time: str
     course_id: int | None = None
+    branch_id: int | None = None
 
 
 class AttendanceEventResponse(BaseModel):

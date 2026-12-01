@@ -58,8 +58,14 @@ async def enroll_course(db: AsyncSession, student_id: int, course_id: int) -> En
             Enrollment.course_id == course_id,
         )
     )
-    if existing.scalar_one_or_none():
-        raise ConflictException("已報名此課程")
+    enrollment = existing.scalar_one_or_none()
+    if enrollment:
+        if enrollment.status == "active":
+            raise ConflictException("已報名此課程")
+        # 離籍時只改 status，資料列還在 → 復活避免撞 UNIQUE
+        enrollment.status = "active"
+        await db.flush()
+        return enrollment
 
     enrollment = Enrollment(student_id=student_id, course_id=course_id, status="active")
     db.add(enrollment)

@@ -129,6 +129,7 @@ async def create_manual_punch(
         data.punch_time,
         data.course_id,
         operator,
+        branch_id=data.branch_id,
     )
     await db.commit()
     return result

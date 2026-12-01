@@ -448,17 +448,21 @@ async def create_enrollment(
         select(Enrollment).where(
             Enrollment.student_id == data.student_id,
             Enrollment.course_id == data.course_id,
-            Enrollment.status == "active",
         )
     )
-    if existing.scalar_one_or_none():
-        raise HTTPException(status_code=409, detail="該學生已選此課程")
-    enrollment = Enrollment(
-        student_id=data.student_id,
-        course_id=data.course_id,
-        status="active",
-    )
-    db.add(enrollment)
+    enrollment = existing.scalar_one_or_none()
+    if enrollment:
+        if enrollment.status == "active":
+            raise HTTPException(status_code=409, detail="該學生已選此課程")
+        # 離籍時只把 status 改為 dropped，資料列還在 → 復活避免撞 UNIQUE
+        enrollment.status = "active"
+    else:
+        enrollment = Enrollment(
+            student_id=data.student_id,
+            course_id=data.course_id,
+            status="active",
+        )
+        db.add(enrollment)
     await db.commit()
     await db.refresh(enrollment)
     return {"success": True, "message": "選課成功", "id": enrollment.id}
@@ -490,23 +494,23 @@ async def batch_enroll_students(
         raise HTTPException(status_code=404, detail="課程不存在")
 
     existing_result = await db.execute(
-        select(Enrollment).where(
-            Enrollment.course_id == data.course_id,
-            Enrollment.status == "active",
-        )
+        select(Enrollment).where(Enrollment.course_id == data.course_id)
     )
-    existing_ids = {e.student_id for e in existing_result.scalars().all()}
+    existing = {e.student_id: e for e in existing_result.scalars().all()}
 
     added = 0
     for student_id in data.student_ids:
-        if student_id in existing_ids:
+        row = existing.get(student_id)
+        if row:
+            if row.status != "active":
+                row.status = "active"
+                added += 1
             continue
-        enrollment = Enrollment(
+        db.add(Enrollment(
             student_id=student_id,
             course_id=data.course_id,
             status="active",
-        )
-        db.add(enrollment)
+        ))
         added += 1
 
     await db.commit()
@@ -536,23 +540,24 @@ async def batch_copy_enrollments(
         raise HTTPException(status_code=404, detail="目標課程不存在")
 
     existing_result = await db.execute(
-        select(Enrollment).where(
-            Enrollment.course_id == data.target_course_id,
-            Enrollment.status == "active",
-        )
+        select(Enrollment).where(Enrollment.course_id == data.target_course_id)
     )
-    existing_ids = {e.student_id for e in existing_result.scalars().all()}
+    existing = {e.student_id: e for e in existing_result.scalars().all()}
 
     added = 0
     for se in source_enrollments:
-        if se.student_id not in existing_ids:
-            enrollment = Enrollment(
-                student_id=se.student_id,
-                course_id=data.target_course_id,
-                status="active",
-            )
-            db.add(enrollment)
-            added += 1
+        row = existing.get(se.student_id)
+        if row:
+            if row.status != "active":
+                row.status = "active"
+                added += 1
+            continue
+        db.add(Enrollment(
+            student_id=se.student_id,
+            course_id=data.target_course_id,
+            status="active",
+        ))
+        added += 1
 
     await db.commit()
     return {"success": True, "message": f"已新增 {added} 位學生", "added": added}
