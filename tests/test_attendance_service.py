@@ -194,6 +194,23 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(students[second_id]["first_punch"])
         self.assertEqual(overview[1]["courses"][0]["course_id"], course_b)
 
+    async def test_overview_includes_course_without_students(self):
+        await self.seed()
+        async with self.sessions() as db:
+            empty = self.course("empty", "2030", "2130")
+            stopped = self.course("stopped", "2200", "2300")
+            stopped.is_active = False
+            db.add_all([empty, stopped])
+            await db.commit()
+
+            overview = await get_attendance_overview(db, self.day)
+
+        courses = {c["course_id"]: c for g in overview for c in g["courses"]}
+        self.assertIn(empty.id, courses)
+        self.assertEqual(courses[empty.id]["students"], [])
+        self.assertEqual(courses[empty.id]["start_time"], "20:30")
+        self.assertNotIn(stopped.id, courses)
+
     async def test_manual_punch_creates_record_and_counts(self):
         first_id, _, _, course_a, _ = await self.seed()
         async with self.sessions() as db:

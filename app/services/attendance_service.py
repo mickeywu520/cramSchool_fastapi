@@ -6,7 +6,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -830,13 +830,19 @@ async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[di
     """當天課程總覽：分校 → 課程 → 學生（含當天打卡次數與首末筆）。
 
     分校取課程的 branch_id（分校管理），不看課程地點或補課教室；
-    學生取目前 active 選課。
+    學生取目前 active 選課；沒有學生的課程仍會列出（LEFT JOIN）。
     """
     rows = (
         await db.execute(
             select(Enrollment.student_id, Course)
-            .join(Course, Course.id == Enrollment.course_id)
-            .where(Enrollment.status == "active")
+            .select_from(Course)
+            .outerjoin(
+                Enrollment,
+                and_(
+                    Enrollment.course_id == Course.id,
+                    Enrollment.status == "active",
+                ),
+            )
             .order_by(Course.start_time.asc(), Course.id.asc())
         )
     ).all()
@@ -845,7 +851,7 @@ async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[di
         if not _course_on_date(course, punch_date):
             continue
         entry = courses.setdefault(course.id, {"course": course, "student_ids": []})
-        if student_id not in entry["student_ids"]:
+        if student_id is not None and student_id not in entry["student_ids"]:
             entry["student_ids"].append(student_id)
     student_ids = {sid for entry in courses.values() for sid in entry["student_ids"]}
     names = {}
