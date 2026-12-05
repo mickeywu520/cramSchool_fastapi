@@ -22,6 +22,7 @@ from app.models.about_card import AboutCard
 from app.models.branch import Branch
 from app.models.communication_session import CommunicationCourseSession, CommunicationSessionStudent
 from app.models.attendance import AttendanceDaily, ClassAttendance, PunchRawEvent
+from app.models.site_setting import SiteSetting
 
 __all__ = [
     "User",
@@ -51,4 +52,5 @@ __all__ = [
     "AttendanceDaily",
     "ClassAttendance",
     "PunchRawEvent",
+    "SiteSetting",
 ]

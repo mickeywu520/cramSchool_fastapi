@@ -71,6 +71,14 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
             followup_status="\u5728\u7c4d",
         )
 
+    def enrollment(self, student_id, course_id):
+        """選課加入日需早於測試課程日，否則聯絡簿會依加入日隱藏舊紀錄。"""
+        return Enrollment(
+            student_id=student_id,
+            course_id=course_id,
+            enrolled_at=datetime.combine(self.day - timedelta(days=30), time.min),
+        )
+
     def course(self, name, start_time, end_time):
         return Course(
             name=name,
@@ -110,10 +118,10 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
             await db.flush()
             db.add_all(
                 [
-                    Enrollment(student_id=first.id, course_id=first_course.id),
-                    Enrollment(student_id=first.id, course_id=second_course.id),
-                    Enrollment(student_id=second.id, course_id=first_course.id),
-                    Enrollment(student_id=third.id, course_id=first_course.id),
+                    self.enrollment(first.id, first_course.id),
+                    self.enrollment(first.id, second_course.id),
+                    self.enrollment(second.id, first_course.id),
+                    self.enrollment(third.id, first_course.id),
                 ]
             )
             await db.commit()
@@ -544,8 +552,8 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
             await db.flush()
             db.add_all(
                 [
-                    Enrollment(student_id=student.id, course_id=course_a.id),
-                    Enrollment(student_id=student.id, course_id=course_b.id),
+                    self.enrollment(student.id, course_a.id),
+                    self.enrollment(student.id, course_b.id),
                 ]
             )
             await db.commit()
@@ -615,7 +623,7 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
             course = self.course("night", "2300", "0030")
             db.add_all([student, course])
             await db.flush()
-            db.add(Enrollment(student_id=student.id, course_id=course.id))
+            db.add(self.enrollment(student.id, course.id))
             await db.commit()
             student_id, course_id = student.id, course.id
         next_day = (self.day + timedelta(days=1)).isoformat()

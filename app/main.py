@@ -1,5 +1,6 @@
 """FastAPI application entry point."""
 
+import asyncio
 import logging
 
 from pathlib import Path
@@ -18,6 +19,7 @@ from app.middleware.exception_handler import (
 )
 from app.middleware.logging_middleware import RequestLoggingMiddleware
 from app.routers import routers
+from app.services.grade_service import grade_rollover_loop
 from app.utils.exceptions import AppException
 
 logging.basicConfig(
@@ -66,6 +68,8 @@ for static_dir in ["banners", "teachers"]:
 async def on_startup():
     await init_db()
     await seed_database()
+    # 每年 7/1 自動升級年級（啟動即檢查，之後每小時）
+    app.state.grade_rollover_task = asyncio.create_task(grade_rollover_loop())
 
 
 @app.get("/api/v1/health")

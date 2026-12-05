@@ -46,6 +46,26 @@ async def _active_student_ids(
     return result
 
 
+async def _active_enrollment_dates(
+    db: AsyncSession, student_id: int
+) -> dict[int, date]:
+    """回傳 student 目前 active 選課的 {course_id: 加入日期}。"""
+    rows = (
+        await db.execute(
+            select(Enrollment.course_id, Enrollment.enrolled_at).where(
+                Enrollment.student_id == student_id,
+                Enrollment.status == "active",
+            )
+        )
+    ).all()
+    result: dict[int, date] = {}
+    for course_id, enrolled_at in rows:
+        day = enrolled_at.date() if isinstance(enrolled_at, datetime) else enrolled_at
+        # 舊資料 enrolled_at 為空時視為很久以前，避免把歷史聯絡簿全部藏起來
+        result[course_id] = day or date.min
+    return result
+
+
 async def get_session_entries(
     db: AsyncSession, student_id: int, date_from: date | None = None, date_to: date | None = None
 ) -> list[dict]:
@@ -88,19 +108,14 @@ async def get_session_entries(
     if not records:
         return []
 
-    # 只顯示目前仍在該課程 active 選課的紀錄（退選者隱藏，DB 資料保留）
-    enrolled_course_ids = set(
-        (
-            await db.execute(
-                select(Enrollment.course_id).where(
-                    Enrollment.student_id == student_id,
-                    Enrollment.status == "active",
-                )
-            )
-        ).scalars().all()
-    )
+    # 只顯示目前仍在該課程 active 選課、且加入日期之後的紀錄
+    # （退選者隱藏、加入前的舊 session 隱藏；DB 資料保留）
+    enrolled_from = await _active_enrollment_dates(db, student_id)
     records = [
-        r for r in records if r.session and r.session.course_id in enrolled_course_ids
+        r for r in records
+        if r.session
+        and r.session.course_id in enrolled_from
+        and (_attendance_day(r) or r.session.entry_date) >= enrolled_from[r.session.course_id]
     ]
     if not records:
         return []
@@ -158,16 +173,7 @@ async def get_session_weekly(
     )
     result = await db.execute(query)
     records = result.scalars().all()
-    enrolled_course_ids = set(
-        (
-            await db.execute(
-                select(Enrollment.course_id).where(
-                    Enrollment.student_id == student_id,
-                    Enrollment.status == "active",
-                )
-            )
-        ).scalars().all()
-    )
+    enrolled_from = await _active_enrollment_dates(db, student_id)
     return [
         {
             "id": r.id,
@@ -175,7 +181,9 @@ async def get_session_weekly(
             "is_signed": r.parent_signed,
         }
         for r in records
-        if r.session and r.session.course_id in enrolled_course_ids
+        if r.session
+        and r.session.course_id in enrolled_from
+        and (r.reschedule_date or r.session.entry_date) >= enrolled_from[r.session.course_id]
     ]
 
 

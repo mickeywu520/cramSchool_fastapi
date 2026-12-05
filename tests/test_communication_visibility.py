@@ -65,7 +65,11 @@ class CommunicationVisibilityTest(unittest.IsolatedAsyncioTestCase):
             )
             db.add_all([student, course])
             await db.flush()
-            db.add(Enrollment(student_id=student.id, course_id=course.id))
+            db.add(Enrollment(
+                student_id=student.id,
+                course_id=course.id,
+                enrolled_at=datetime.combine(self.day - timedelta(days=30), datetime.min.time()),
+            ))
             await db.commit()
             return student.id, course.id
 
@@ -209,6 +213,32 @@ class CommunicationVisibilityTest(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db:
             entries = await communication_service.get_session_entries(db, student_id)
             self.assertEqual(entries, [])
+
+    async def test_entries_before_enrollment_date_hidden(self):
+        """12/5 才加入的學生，不應看到 12/5 之前的聯絡簿（前端 bug 回報）。"""
+        student_id, course_id = await self.seed()
+        await self.create_session(student_id, course_id)
+
+        async with self.sessions() as db:
+            enrollment = (await db.execute(
+                select(Enrollment).where(
+                    Enrollment.student_id == student_id,
+                    Enrollment.course_id == course_id,
+                )
+            )).scalar_one()
+            enrollment.enrolled_at = datetime.combine(
+                self.day + timedelta(days=1), datetime.min.time()
+            )
+            await db.commit()
+
+        week_start = self.day - timedelta(days=self.day.weekday())
+        async with self.sessions() as db:
+            entries = await communication_service.get_session_entries(db, student_id)
+            weekly = await communication_service.get_session_weekly(
+                db, student_id, week_start=week_start
+            )
+            self.assertEqual(entries, [])
+            self.assertEqual(weekly, [])
 
 
 if __name__ == "__main__":
