@@ -52,7 +52,7 @@ from app.schemas.course import (
     EnrollmentResponse,
 )
 from app.schemas.student import FollowupUpdateRequest, StudentRegistrationResponse, StudentRegistrationUpdateRequest
-from app.services import account_service, communication_service
+from app.services import account_service, attendance_service, communication_service
 from app.services.communication_service import _fmt_punch_hhmm
 
 logger = logging.getLogger(__name__)
@@ -436,6 +436,62 @@ async def list_enrollments(
         }
         for e in enrollments
     ]
+
+
+@router.get("/export/all-courses")
+async def export_all_courses(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_teacher_or_admin),
+):
+    """回傳全課程匯出所需資料（選課 + 每堂課出席），避免前端逐課查詢。"""
+    courses = (
+        await db.execute(select(Course).where(Course.is_teaching.is_(True)))
+    ).scalars().all()
+    course_ids = [c.id for c in courses]
+    if not course_ids:
+        return {"enrollments": [], "attendance": []}
+
+    for course in courses:
+        if course.start_date and course.end_date:
+            await attendance_service.ensure_class_attendance(
+                db, course.start_date, course.end_date, course_id=course.id
+            )
+
+    enrollments = (
+        await db.execute(
+            select(Enrollment, Student)
+            .join(Student, Student.id == Enrollment.student_id)
+            .where(
+                Enrollment.course_id.in_(course_ids),
+                Enrollment.status == "active",
+            )
+        )
+    ).all()
+    attendance = (
+        await db.execute(
+            select(
+                ClassAttendance.course_id,
+                ClassAttendance.attendance_date,
+                ClassAttendance.status,
+            ).where(ClassAttendance.course_id.in_(course_ids))
+        )
+    ).all()
+
+    return {
+        "enrollments": [
+            {
+                "course_id": e.course_id,
+                "student_name": s.student_name,
+                "school": s.school,
+                "enrolled_at": str(e.enrolled_at) if e.enrolled_at else None,
+            }
+            for e, s in enrollments
+        ],
+        "attendance": [
+            {"course_id": cid, "attendance_date": str(day), "status": status}
+            for cid, day, status in attendance
+        ],
+    }
 
 
 @router.post("/enrollments", status_code=201)

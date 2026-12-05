@@ -6,7 +6,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -524,26 +524,6 @@ async def _ensure_communication_session(
         )
 
 
-async def _approved_leave_id(
-    db: AsyncSession,
-    student_id: int,
-    course_id: int,
-    day: date,
-) -> int | None:
-    result = await db.execute(
-        select(LeaveApplication.id)
-        .where(
-            LeaveApplication.student_id == student_id,
-            LeaveApplication.leave_date == day,
-            LeaveApplication.status == "approved",
-            or_(LeaveApplication.course_id.is_(None), LeaveApplication.course_id == course_id),
-        )
-        .order_by(LeaveApplication.created_at.asc())
-        .limit(1)
-    )
-    return result.scalar_one_or_none()
-
-
 async def _update_daily(
     db: AsyncSession,
     student_id: int,
@@ -730,19 +710,11 @@ async def ingest_events(db: AsyncSession, events: list[GcpPunchEvent]) -> list[d
     return results
 
 
-async def _record_for_occurrence(
-    db: AsyncSession,
-    student_id: int,
-    occurrence: ClassOccurrence,
-) -> ClassAttendance:
-    return await _get_or_create_class_record(db, student_id, occurrence)
-
-
-async def _reconcile_record(
-    db: AsyncSession,
+def _reconcile_record(
     record: ClassAttendance,
     occurrence: ClassOccurrence,
     now: datetime,
+    leave_id: int | None,
 ) -> None:
     has_punch = (record.punch_count or 0) > 0 or record.first_punch is not None
     if has_punch:
@@ -755,12 +727,6 @@ async def _reconcile_record(
         record.status = "pending"
         record.late_minutes = None
         return
-    leave_id = await _approved_leave_id(
-        db,
-        record.student_id,
-        occurrence.course_id,
-        occurrence.attendance_date,
-    )
     record.leave_id = leave_id
     record.status = "leave" if leave_id is not None else "absent"
     record.late_minutes = None
@@ -794,16 +760,6 @@ async def ensure_class_attendance(
         enrollment_query = enrollment_query.where(Course.id == course_id)
     enrollment_rows = (await db.execute(enrollment_query)).all()
 
-    records: list[ClassAttendance] = []
-    for enrollment, course in enrollment_rows:
-        for day in days:
-            occurrence = _regular_occurrence(course, day)
-            if occurrence is None:
-                continue
-            record = await _record_for_occurrence(db, enrollment.student_id, occurrence)
-            await _reconcile_record(db, record, occurrence, current)
-            records.append(record)
-
     makeup_query = (
         select(MakeupClass, Course)
         .join(Course, Course.id == MakeupClass.course_id)
@@ -814,12 +770,92 @@ async def ensure_class_attendance(
     if course_id is not None:
         makeup_query = makeup_query.where(Course.id == course_id)
     makeup_rows = (await db.execute(makeup_query)).all()
+
+    student_ids = {e.student_id for e, _ in enrollment_rows} | {m.student_id for m, _ in makeup_rows}
+    if not student_ids:
+        return []
+
+    # 一次載入既有紀錄與核准請假，避免每位學生每天各查一次（匯出時會慢到數十秒）
+    existing_rows = (
+        await db.execute(
+            select(ClassAttendance).where(
+                ClassAttendance.student_id.in_(student_ids),
+                ClassAttendance.attendance_date >= date_from,
+                ClassAttendance.attendance_date <= end_date,
+            )
+        )
+    ).scalars().all()
+    record_map = {
+        (r.student_id, r.course_id, r.attendance_date, r.session_type, r.session_ref): r
+        for r in existing_rows
+    }
+
+    leave_rows = (
+        await db.execute(
+            select(
+                LeaveApplication.id,
+                LeaveApplication.student_id,
+                LeaveApplication.course_id,
+                LeaveApplication.leave_date,
+            )
+            .where(
+                LeaveApplication.student_id.in_(student_ids),
+                LeaveApplication.leave_date >= date_from,
+                LeaveApplication.leave_date <= end_date,
+                LeaveApplication.status == "approved",
+            )
+            .order_by(LeaveApplication.created_at.asc())
+        )
+    ).all()
+    leaves: dict[tuple[int, date], list[tuple[int | None, int]]] = {}
+    for leave_id, sid, leave_course_id, day in leave_rows:
+        leaves.setdefault((sid, day), []).append((leave_course_id, leave_id))
+
+    def leave_for(sid: int, target_course_id: int, day: date) -> int | None:
+        for leave_course_id, leave_id in leaves.get((sid, day), ()):
+            if leave_course_id is None or leave_course_id == target_course_id:
+                return leave_id
+        return None
+
+    def record_for(sid: int, occurrence: ClassOccurrence) -> ClassAttendance:
+        key = (sid, occurrence.course_id, occurrence.attendance_date,
+               occurrence.session_type, occurrence.session_ref)
+        record = record_map.get(key)
+        if record is None:
+            record = ClassAttendance(
+                student_id=sid,
+                course_id=occurrence.course_id,
+                attendance_date=occurrence.attendance_date,
+                session_type=occurrence.session_type,
+                session_ref=occurrence.session_ref,
+                status="absent",
+            )
+            db.add(record)
+            record_map[key] = record
+        return record
+
+    records: list[ClassAttendance] = []
+    for enrollment, course in enrollment_rows:
+        for day in days:
+            occurrence = _regular_occurrence(course, day)
+            if occurrence is None:
+                continue
+            record = record_for(enrollment.student_id, occurrence)
+            _reconcile_record(
+                record, occurrence, current,
+                leave_for(enrollment.student_id, course.id, day),
+            )
+            records.append(record)
+
     for makeup, course in makeup_rows:
         occurrence = _makeup_occurrence(makeup, course, makeup.makeup_date)
         if occurrence is None:
             continue
-        record = await _record_for_occurrence(db, makeup.student_id, occurrence)
-        await _reconcile_record(db, record, occurrence, current)
+        record = record_for(makeup.student_id, occurrence)
+        _reconcile_record(
+            record, occurrence, current,
+            leave_for(makeup.student_id, course.id, makeup.makeup_date),
+        )
         records.append(record)
 
     await db.flush()
