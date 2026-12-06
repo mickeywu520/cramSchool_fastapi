@@ -22,6 +22,8 @@ from app.models.course import Course
 from app.models.enrollment import Enrollment
 from app.models.leave import LeaveApplication
 from app.models.makeup import MakeupClass
+from app.models.password_reset_token import PasswordResetToken
+from app.models.refresh_token import RefreshToken
 from app.models.student import Student
 from app.models.teacher import Teacher
 from app.models.user import User
@@ -1215,7 +1217,12 @@ async def delete_admin_user(
     if not user:
         raise HTTPException(status_code=404, detail="找不到此帳號")
 
-    await db.delete(user)
+    # refresh_tokens.user_id 是 NOT NULL 外鍵，先清 token 再刪帳號，否則 DELETE 會 500。
+    await db.execute(delete(RefreshToken).where(RefreshToken.user_id == user_id))
+    await db.execute(
+        delete(PasswordResetToken).where(PasswordResetToken.user_id == user_id)
+    )
+    await db.execute(delete(User).where(User.id == user_id))
     await db.commit()
     return {"success": True, "message": "帳號已刪除"}
 
