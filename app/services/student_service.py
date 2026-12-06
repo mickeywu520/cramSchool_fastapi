@@ -86,6 +86,7 @@ async def get_student_response(
 ) -> dict:
     student = await get_student_by_user_id(db, user_id, student_id)
     subjects = json.loads(student.interested_subjects) if student.interested_subjects else []
+    parent = await db.get(User, student.parent_user_id) if student.parent_user_id else None
     return {
         "id": student.id,
         "student_name": student.student_name,
@@ -106,6 +107,8 @@ async def get_student_response(
         "avatar_url": student.avatar_url,
         "student_number": student.student_number,
         "email": (student.user.email or student.id_number or "") if student.user else (student.id_number or ""),
+        "parent_username": (parent.username or "") if parent else "",
+        "parent_email": (parent.email or "") if parent else "",
     }
 
 

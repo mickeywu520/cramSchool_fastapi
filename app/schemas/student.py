@@ -25,6 +25,8 @@ class StudentResponse(BaseModel):
     student_number: str | None = None
     remark: str | None = None
     email: str = ""
+    parent_username: str = ""
+    parent_email: str = ""
 
     model_config = {"from_attributes": True}
 

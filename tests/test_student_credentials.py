@@ -73,6 +73,13 @@ class StudentCredentialsTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(UnauthorizedException):
                 await auth_service.login_user(db, "hs001", "hs001")
 
+    async def test_student_response_includes_parent_account(self):
+        parent_id, student_id = await self._register()
+        async with self.sessions() as db:
+            data = await student_service.get_student_response(db, parent_id, student_id)
+        self.assertEqual(data["parent_email"], "parent1@example.com")
+        self.assertEqual(data["parent_username"], "")
+
     async def test_update_student_changes_password(self):
         parent_id, student_id = await self._register()
         async with self.sessions() as db:
