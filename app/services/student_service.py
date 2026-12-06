@@ -16,6 +16,23 @@ from app.models.student import Student
 from app.models.teacher import Teacher
 from app.models.user import User
 from app.utils.exceptions import ConflictException, NotFoundException
+from app.utils.security import hash_password, verify_password
+
+
+async def ensure_login_account_available(
+    db: AsyncSession, account: str, exclude_student_id: int | None = None
+) -> None:
+    """學生登入帳號存在 students.id_number；不可與其他學生或任何使用者帳號重複。"""
+    student_query = select(Student.id).where(Student.id_number == account)
+    if exclude_student_id is not None:
+        student_query = student_query.where(Student.id != exclude_student_id)
+    if (await db.execute(student_query.limit(1))).scalar_one_or_none() is not None:
+        raise ConflictException("此學生登入帳號已被使用")
+    user_query = select(User.id).where(
+        (User.email == account) | (User.username == account)
+    )
+    if (await db.execute(user_query.limit(1))).scalar_one_or_none() is not None:
+        raise ConflictException("此學生登入帳號已被使用")
 
 
 async def get_student_by_user_id(
@@ -96,9 +113,48 @@ async def update_student(
     db: AsyncSession, user_id: int, data: dict, student_id: int | None = None
 ) -> dict:
     student = await get_student_by_user_id(db, user_id, student_id)
-    for field in ["student_name", "gender", "birth_date", "school", "grade", "class_name", "parent_name", "parent_title", "phone", "parent2_name", "parent2_title", "parent2_phone", "home_phone", "id_number"]:
+    for field in ["student_name", "gender", "birth_date", "school", "grade", "class_name", "parent_name", "parent_title", "phone", "parent2_name", "parent2_title", "parent2_phone", "home_phone"]:
         if data.get(field) is not None:
             setattr(student, field, data[field])
+
+    # 學生登入帳號沿用 students.id_number；密碼存在對應的 users 列
+    old_account = (student.id_number or "").strip()
+    account = (data.get("id_number") or "").strip()
+    account_changed = bool(account) and account != old_account
+    if account_changed:
+        await ensure_login_account_available(db, account, exclude_student_id=student.id)
+
+    new_password = data.get("login_password") or ""
+    if new_password and new_password == (account or old_account):
+        raise ConflictException("學生登入密碼不可與帳號相同")
+
+    if account_changed:
+        # 舊帳號（密碼仍等於舊帳號）換帳號時必須一起改密碼
+        if student.user_id and not new_password:
+            user = await db.get(User, student.user_id)
+            if user and verify_password(old_account, user.password_hash):
+                raise ConflictException("請同時設定新的學生登入密碼")
+        student.id_number = account
+
+    if new_password:
+        user = await db.get(User, student.user_id) if student.user_id else None
+        if user is None and student.id_number:
+            user = User(
+                email=None,
+                password_hash=hash_password(new_password),
+                role="student",
+                auth_provider="id_number",
+            )
+            db.add(user)
+            await db.flush()
+            student.user_id = user.id
+        elif user is not None:
+            user.password_hash = hash_password(new_password)
+        else:
+            raise ConflictException("請先設定學生登入帳號")
+    elif account_changed and not student.user_id:
+        raise ConflictException("請設定學生登入密碼")
+
     if data.get("interested_subjects") is not None:
         student.interested_subjects = json.dumps(data["interested_subjects"], ensure_ascii=False)
     await db.flush()
@@ -124,17 +180,20 @@ async def create_child(db: AsyncSession, user_id: int, data: dict) -> dict:
     ).scalar_one()
     if count >= 3:
         raise ConflictException("每個家長帳號最多 3 位學生")
-    duplicate = (
-        await db.execute(select(Student.id).where(Student.id_number == data["id_number"]))
-    ).scalar_one_or_none()
-    if duplicate is not None:
-        raise ConflictException("此身分證字號已有學生使用")
+    account = (data.get("id_number") or "").strip()
+    login_password = data.get("login_password") or ""
+    if bool(account) != bool(login_password):
+        raise ConflictException("學生登入帳號與密碼需同時填寫")
+    if login_password and login_password == account:
+        raise ConflictException("學生登入密碼不可與帳號相同")
+    if account:
+        await ensure_login_account_available(db, account)
     student = Student(
         parent_user_id=user_id,
         student_name=data["student_name"],
         gender=data["gender"],
         birth_date=data["birth_date"],
-        id_number=data["id_number"],
+        id_number=account or None,
         school=data["school"],
         grade=data["grade"],
         class_name=data.get("class_name"),
@@ -147,6 +206,16 @@ async def create_child(db: AsyncSession, user_id: int, data: dict) -> dict:
         home_phone=existing.home_phone,
         followup_status="待聯繫",
     )
+    if account:
+        user = User(
+            email=None,
+            password_hash=hash_password(login_password),
+            role="student",
+            auth_provider="id_number",
+        )
+        db.add(user)
+        await db.flush()
+        student.user_id = user.id
     db.add(student)
     await db.flush()
     return await get_student_response(db, user_id, student.id)

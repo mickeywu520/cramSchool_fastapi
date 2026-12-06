@@ -35,7 +35,9 @@ class ChildCreateRequest(BaseModel):
     student_name: str = Field(..., max_length=50)
     gender: str
     birth_date: date
-    id_number: str = Field(..., max_length=20)
+    # 學生登入帳號（沿用舊 id_number 欄位）與密碼，皆為選填但需成對填寫
+    id_number: str | None = Field(None, max_length=20)
+    login_password: str | None = Field(None, min_length=6, max_length=128)
     school: str = Field(..., max_length=100)
     grade: str = Field(..., max_length=20)
     class_name: str | None = None
@@ -56,7 +58,8 @@ class StudentUpdateRequest(BaseModel):
     parent2_title: str | None = None
     parent2_phone: str | None = None
     home_phone: str | None = None
-    id_number: str | None = None
+    id_number: str | None = Field(None, max_length=20)
+    login_password: str | None = Field(None, min_length=6, max_length=128)
     branch_id: int | None = None
 
 

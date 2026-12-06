@@ -179,7 +179,8 @@ async def update_followup_status(
 
 
 async def _auto_create_student_user(db: AsyncSession, student: Student) -> None:
-    """在籍時自動建立學生帳號（帳號＝密碼＝身分證字號）。"""
+    """在籍時自動建立學生帳號（帳號存在 students.id_number）。"""
+    # shortcut: 管理端補建的帳號密碼暫等於帳號，家長可在個人資料頁自行更改。
     id_number = (student.id_number or "").strip()
     if not id_number:
         return

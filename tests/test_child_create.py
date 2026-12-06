@@ -52,6 +52,7 @@ class ChildCreateTest(unittest.IsolatedAsyncioTestCase):
                 "gender": "F",
                 "birth_date": date(2012, 3, 4),
                 "id_number": "F123456789",
+                "login_password": "secret123",
                 "school": "school",
                 "grade": "3",
                 "class_name": "3A",
@@ -77,6 +78,7 @@ class ChildCreateTest(unittest.IsolatedAsyncioTestCase):
                     "gender": "M",
                     "birth_date": date(2012, 3, 4),
                     "id_number": f"A12345678{i}",
+                    "login_password": "secret123",
                     "school": "school",
                     "grade": "3",
                 })
@@ -88,6 +90,7 @@ class ChildCreateTest(unittest.IsolatedAsyncioTestCase):
                     "gender": "M",
                     "birth_date": date(2012, 3, 4),
                     "id_number": "A999999999",
+                    "login_password": "secret123",
                     "school": "school",
                     "grade": "3",
                 })
@@ -100,6 +103,7 @@ class ChildCreateTest(unittest.IsolatedAsyncioTestCase):
                     "gender": "M",
                     "birth_date": date(2012, 3, 4),
                     "id_number": "A111111111",
+                    "login_password": "secret123",
                     "school": "school",
                     "grade": "3",
                 })

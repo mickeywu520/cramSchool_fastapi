@@ -15,6 +15,7 @@ from app.models.student import Student
 from app.models.teacher import Teacher
 from app.models.user import User
 from app.services import mail_service
+from app.services.student_service import ensure_login_account_available
 from app.utils.exceptions import (
     ConflictException,
     NotFoundException,
@@ -66,6 +67,7 @@ async def register_user(db: AsyncSession, data: dict) -> tuple[User, Student]:
                 "grade": data["grade"],
                 "class_name": data.get("class_name"),
                 "id_number": data.get("id_number"),
+                "login_password": data.get("id_number"),
             }]
     if not students_data:
         raise ConflictException("請至少填寫一位學生資料")
@@ -78,25 +80,25 @@ async def register_user(db: AsyncSession, data: dict) -> tuple[User, Student]:
         next_id = (last_student.id + 1) if last_student else 1
         student_number = f"HS{datetime.now().year}{next_id:04d}"
 
-        # 每位學生：若填寫身分證字號，自動建立專屬帳號（帳號＝密碼＝身分證字號）
-        id_number = (sdata.get("id_number") or "").strip()
+        # 每位學生：可選填登入帳號／密碼（帳號沿用 students.id_number 欄位）
+        account = (sdata.get("id_number") or "").strip()
+        login_password = sdata.get("login_password") or ""
+        if bool(account) != bool(login_password):
+            raise ValidationException("學生登入帳號與密碼需同時填寫")
+        if login_password and login_password == account:
+            raise ValidationException("學生登入密碼不可與帳號相同")
         student_user_id = None
-        if id_number:
-            existing_student = (
-                await db.execute(select(Student).where(Student.id_number == id_number).limit(1))
-            ).scalar_one_or_none()
-            if existing_student and existing_student.user_id:
-                student_user_id = existing_student.user_id
-            else:
-                student_user = User(
-                    email=None,
-                    password_hash=hash_password(id_number),
-                    role="student",
-                    auth_provider="id_number",
-                )
-                db.add(student_user)
-                await db.flush()
-                student_user_id = student_user.id
+        if account:
+            await ensure_login_account_available(db, account)
+            student_user = User(
+                email=None,
+                password_hash=hash_password(login_password),
+                role="student",
+                auth_provider="id_number",
+            )
+            db.add(student_user)
+            await db.flush()
+            student_user_id = student_user.id
 
         student = Student(
             user_id=student_user_id,
@@ -114,7 +116,7 @@ async def register_user(db: AsyncSession, data: dict) -> tuple[User, Student]:
             parent2_title=data.get("parent2_title"),
             parent2_phone=data.get("parent2_phone"),
             home_phone=data.get("home_phone"),
-            id_number=sdata.get("id_number"),
+            id_number=account or None,
             student_number=student_number,
             followup_status="待聯繫",
         )
@@ -144,7 +146,7 @@ async def login_user(db: AsyncSession, email: str, password: str) -> dict:
         )
         user = username_result.scalar_one_or_none()
 
-    # 舊資料相容：未找到帳號時，以身分證反查學生並補建/取得專屬帳號
+    # 舊資料相容：未找到帳號時，以學生登入帳號（students.id_number）反查並補建/取得專屬帳號
     if not user:
         student_result = await db.execute(
             select(Student).where(Student.id_number == login_identifier).limit(1)
@@ -174,6 +176,10 @@ async def login_user(db: AsyncSession, email: str, password: str) -> dict:
 
     if not verify_password(password, user.password_hash):
         raise UnauthorizedException("信箱或密碼錯誤")
+
+    # 舊帳號（帳號＝密碼＝身分證字號）一律擋下，要求家長先設定學生登入密碼
+    if user.auth_provider == "id_number" and password == login_identifier:
+        raise UnauthorizedException("請由家長登入後，到個人資料頁設定學生登入密碼")
 
     if not user.is_active:
         raise UnauthorizedException("帳號已被停用")

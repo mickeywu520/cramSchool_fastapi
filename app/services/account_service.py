@@ -4,7 +4,7 @@ List and permanently delete parent / student login accounts.
 
 帳號類型（兩者 role 都是 "student"，靠 auth_provider 區分）：
 - parent  ：auth_provider == "email"，學生關聯在 students.parent_user_id
-- student ：auth_provider == "id_number"，學生關聯在 students.user_id（帳號＝密碼＝身分證字號）
+- student ：auth_provider == "id_number"，學生關聯在 students.user_id（帳號存在 students.id_number）
 
 刪除為不可逆的硬刪除：帳號 + 依附學生 + 所有子表。刪除前若任一學生仍有
 status == "active" 的選課，會擋下並回傳課程清單（guard 必須在後端執行）。

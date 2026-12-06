@@ -12,7 +12,9 @@ class StudentRegisterItem(BaseModel):
     school: str = Field(min_length=1, max_length=100)
     grade: str = Field(min_length=1, max_length=20)
     class_name: str | None = None
-    id_number: str | None = None
+    # 學生登入帳號（沿用舊 id_number 欄位）與密碼，皆為選填但需成對填寫
+    id_number: str | None = Field(None, max_length=20)
+    login_password: str | None = Field(None, min_length=6, max_length=128)
 
 
 class RegisterRequest(BaseModel):
