@@ -54,7 +54,7 @@ async def course_headcounts(
     db: AsyncSession = Depends(get_db),
     _ok: bool = Depends(verify_hr_api_key),
 ):
-    """回傳所有授課課程的每一堂課與目前 active 選課人數，供人資鐘點表同步。"""
+    """回傳所有授課課程當天與之後的每一堂課與目前 active 選課人數，供人資鐘點表同步。"""
     courses = (
         await db.execute(
             select(Course)
@@ -71,6 +71,8 @@ async def course_headcounts(
             )
         ).all()
     )
+    # 人資只同步當天與之後的課（12/08 客戶要求），已上過的課不回傳
+    today = datetime.now(TAIPEI_TZ).date()
     sessions = [
         {
             "course_name": course.name,
@@ -83,6 +85,7 @@ async def course_headcounts(
         }
         for course in courses
         for day in _session_dates(course)
+        if day >= today
     ]
     return {
         "generated_at": datetime.now(TAIPEI_TZ).isoformat(),

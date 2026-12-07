@@ -1,9 +1,9 @@
-"""人資同步端點：每堂課日期展開與選課人數（12/07 新增）。"""
+"""人資同步端點：每堂課日期展開與選課人數（12/07 新增、12/08 只回傳當天與之後）。"""
 
 import shutil
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.database import Base
 from app.models import Course, Enrollment, Student, Teacher
 from app.routers.hr import _session_dates, course_headcounts
+from app.services.attendance_service import TAIPEI_TZ
 
 
 class HrSyncTest(unittest.IsolatedAsyncioTestCase):
@@ -27,6 +28,8 @@ class HrSyncTest(unittest.IsolatedAsyncioTestCase):
         shutil.rmtree(self.directory, ignore_errors=True)
 
     async def _seed(self):
+        # 課程從上週排到本週，驗證只回傳今天與之後的課
+        start = datetime.now(TAIPEI_TZ).date() - timedelta(days=7)
         async with self.sessions() as db:
             teacher = Teacher(name="王老師", subject="英文")
             db.add(teacher)
@@ -38,8 +41,8 @@ class HrSyncTest(unittest.IsolatedAsyncioTestCase):
                 grade_level="國八",
                 teacher_id=teacher.id,
                 days_of_week="1,3",
-                start_date=date(2026, 1, 5),
-                end_date=date(2026, 1, 11),
+                start_date=start,
+                end_date=start + timedelta(days=13),
                 start_time="1830",
                 end_time="2130",
                 is_active=True,
@@ -62,15 +65,20 @@ class HrSyncTest(unittest.IsolatedAsyncioTestCase):
             await db.commit()
             return course.id
 
-    async def test_expands_weekly_sessions_with_active_count(self):
+    async def test_returns_today_and_future_only_with_active_count(self):
         await self._seed()
         async with self.sessions() as db:
             result = await course_headcounts(db, True)
 
-        self.assertEqual(len(result["sessions"]), 2)
+        today = datetime.now(TAIPEI_TZ).date()
+        expected = [
+            (today + timedelta(days=i)).isoformat()
+            for i in range(7)
+            if (today + timedelta(days=i)).isoweekday() in (1, 3)
+        ]
+        self.assertTrue(expected)
         self.assertEqual(
-            [row["session_date"] for row in result["sessions"]],
-            ["2026-01-05", "2026-01-07"],
+            [row["session_date"] for row in result["sessions"]], expected
         )
         first = result["sessions"][0]
         self.assertEqual(first["course_name"], "115上 國八英文")
