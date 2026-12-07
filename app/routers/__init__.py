@@ -16,6 +16,7 @@ from app.routers.about_card import router as about_card_router
 from app.routers.settings import router as settings_router
 from app.routers.upload import router as upload_router
 from app.routers.punch import router as punch_router
+from app.routers.hr import router as hr_router
 
 routers = [
     admin_router,
@@ -34,4 +35,5 @@ routers = [
     settings_router,
     upload_router,
     punch_router,
+    hr_router,
 ]

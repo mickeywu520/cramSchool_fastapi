@@ -893,7 +893,7 @@ async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[di
     names = {}
     if student_ids:
         names = {
-            student.id: student.student_name
+            student.id: (student.student_name, student.remark)
             for student in (
                 await db.execute(select(Student).where(Student.id.in_(student_ids)))
             ).scalars().all()
@@ -934,9 +934,11 @@ async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[di
         students = []
         for student_id in entry["student_ids"]:
             count, first, last = summary.get(student_id, (0, None, None))
+            name, remark = names.get(student_id, ("", None))
             students.append({
                 "student_id": student_id,
-                "student_name": names.get(student_id, ""),
+                "student_name": name,
+                "remark": remark,
                 "punch_count": count,
                 "first_punch": _fmt_hhmm_dt(first),
                 "last_punch": _fmt_hhmm_dt(last),
@@ -954,14 +956,16 @@ async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[di
     other_students = []
     for student_id in other_ids:
         count, first, last = summary[student_id]
-        name = names.get(student_id)
+        name, remark = names.get(student_id, (None, None))
         if name is None:
             student = await db.get(Student, student_id)
             name = student.student_name if student else ""
-            names[student_id] = name
+            remark = student.remark if student else None
+            names[student_id] = (name, remark)
         other_students.append({
             "student_id": student_id,
             "student_name": name,
+            "remark": remark,
             "punch_count": count,
             "first_punch": _fmt_hhmm_dt(first),
             "last_punch": _fmt_hhmm_dt(last),

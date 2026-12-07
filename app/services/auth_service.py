@@ -80,25 +80,23 @@ async def register_user(db: AsyncSession, data: dict) -> tuple[User, Student]:
         next_id = (last_student.id + 1) if last_student else 1
         student_number = f"HS{datetime.now().year}{next_id:04d}"
 
-        # 每位學生：可選填登入帳號／密碼（帳號沿用 students.id_number 欄位）
+        # 每位學生：登入帳號／密碼必填（帳號沿用 students.id_number 欄位）
         account = (sdata.get("id_number") or "").strip()
         login_password = sdata.get("login_password") or ""
-        if bool(account) != bool(login_password):
-            raise ValidationException("學生登入帳號與密碼需同時填寫")
-        if login_password and login_password == account:
+        if not account or not login_password:
+            raise ValidationException("學生登入帳號與密碼為必填")
+        if login_password == account:
             raise ValidationException("學生登入密碼不可與帳號相同")
-        student_user_id = None
-        if account:
-            await ensure_login_account_available(db, account)
-            student_user = User(
-                email=None,
-                password_hash=hash_password(login_password),
-                role="student",
-                auth_provider="id_number",
-            )
-            db.add(student_user)
-            await db.flush()
-            student_user_id = student_user.id
+        await ensure_login_account_available(db, account)
+        student_user = User(
+            email=None,
+            password_hash=hash_password(login_password),
+            role="student",
+            auth_provider="id_number",
+        )
+        db.add(student_user)
+        await db.flush()
+        student_user_id = student_user.id
 
         student = Student(
             user_id=student_user_id,

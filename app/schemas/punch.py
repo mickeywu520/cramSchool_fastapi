@@ -106,6 +106,7 @@ class PunchIngestResponse(BaseModel):
 class StudentPunchSummary(BaseModel):
     student_id: int
     student_name: str = ""
+    remark: str | None = None
     punch_count: int = 0
     first_punch: str | None = None
     last_punch: str | None = None

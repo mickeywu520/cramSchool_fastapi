@@ -1,6 +1,7 @@
 """Authentication router - register, login, refresh, logout."""
 
 from fastapi import APIRouter, Depends
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -25,6 +26,18 @@ async def register(data: RegisterRequest, db: AsyncSession = Depends(get_db)):
     user, student = await auth_service.register_user(db, data.model_dump())
     await db.commit()
     return {"success": True, "message": "註冊成功", "data": {"user_id": user.id, "student_id": student.id}}
+
+@router.get("/check-username")
+async def check_username(username: str, db: AsyncSession = Depends(get_db)):
+    """註冊頁先行檢查使用者名稱是否可用（空白視為不可用）。"""
+    name = username.strip()
+    if not name:
+        return {"available": False}
+    exists = (
+        await db.execute(select(User.id).where(User.username == name))
+    ).scalar_one_or_none()
+    return {"available": exists is None}
+
 
 @router.post("/login", response_model=LoginResponse)
 async def login(data: LoginRequest, db: AsyncSession = Depends(get_db)):

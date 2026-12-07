@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     PUNCH_ATTENDANCE_BEFORE_MINUTES: int = 30
     PUNCH_ATTENDANCE_AFTER_MINUTES: int = 30
 
+    # 人資系統同步用（X-Api-Key 呼叫 POST /api/v1/hr/course-headcounts）
+    HR_SYNC_API_KEY: str = ""
+
     def public_cache_control(self) -> str:
         if self.PUBLIC_CACHE_MAX_AGE <= 0:
             return "no-store"

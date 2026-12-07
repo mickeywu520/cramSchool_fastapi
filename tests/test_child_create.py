@@ -69,6 +69,18 @@ class ChildCreateTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(child.followup_status, "待聯繫")
             self.assertEqual(child.id_number, "F123456789")
 
+    async def test_rejects_missing_login_credentials(self):
+        parent_id = await self._seed_parent()
+        async with self.sessions() as db:
+            with self.assertRaises(ConflictException):
+                await student_service.create_child(db, parent_id, {
+                    "student_name": "無帳號",
+                    "gender": "M",
+                    "birth_date": date(2012, 3, 4),
+                    "school": "school",
+                    "grade": "3",
+                })
+
     async def test_rejects_more_than_three_children(self):
         parent_id = await self._seed_parent()
         async with self.sessions() as db:

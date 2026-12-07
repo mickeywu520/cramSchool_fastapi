@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.database import Base
 from app.models import Student, User
 from app.services import auth_service, student_service
-from app.utils.exceptions import ConflictException, UnauthorizedException
+from app.utils.exceptions import ConflictException, UnauthorizedException, ValidationException
 from app.utils.security import hash_password
 
 
@@ -55,11 +55,10 @@ class StudentCredentialsTest(unittest.IsolatedAsyncioTestCase):
             await db.commit()
         self.assertTrue(result["access_token"])
 
-    async def test_register_without_account_creates_no_login_user(self):
-        _, student_id = await self._register(account=None)
-        async with self.sessions() as db:
-            student = await db.get(Student, student_id)
-            self.assertIsNone(student.user_id)
+    async def test_register_without_account_is_rejected(self):
+        # 12/07 起註冊頁學生登入帳號／密碼必填
+        with self.assertRaises(ValidationException):
+            await self._register(account=None)
 
     async def test_duplicate_account_is_rejected(self):
         await self._register()

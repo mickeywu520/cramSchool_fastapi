@@ -185,18 +185,17 @@ async def create_child(db: AsyncSession, user_id: int, data: dict) -> dict:
         raise ConflictException("每個家長帳號最多 3 位學生")
     account = (data.get("id_number") or "").strip()
     login_password = data.get("login_password") or ""
-    if bool(account) != bool(login_password):
-        raise ConflictException("學生登入帳號與密碼需同時填寫")
-    if login_password and login_password == account:
+    if not account or not login_password:
+        raise ConflictException("學生登入帳號與密碼為必填")
+    if login_password == account:
         raise ConflictException("學生登入密碼不可與帳號相同")
-    if account:
-        await ensure_login_account_available(db, account)
+    await ensure_login_account_available(db, account)
     student = Student(
         parent_user_id=user_id,
         student_name=data["student_name"],
         gender=data["gender"],
         birth_date=data["birth_date"],
-        id_number=account or None,
+        id_number=account,
         school=data["school"],
         grade=data["grade"],
         class_name=data.get("class_name"),
@@ -209,16 +208,15 @@ async def create_child(db: AsyncSession, user_id: int, data: dict) -> dict:
         home_phone=existing.home_phone,
         followup_status="待聯繫",
     )
-    if account:
-        user = User(
-            email=None,
-            password_hash=hash_password(login_password),
-            role="student",
-            auth_provider="id_number",
-        )
-        db.add(user)
-        await db.flush()
-        student.user_id = user.id
+    user = User(
+        email=None,
+        password_hash=hash_password(login_password),
+        role="student",
+        auth_provider="id_number",
+    )
+    db.add(user)
+    await db.flush()
+    student.user_id = user.id
     db.add(student)
     await db.flush()
     return await get_student_response(db, user_id, student.id)
