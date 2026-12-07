@@ -2,7 +2,7 @@
 
 import json
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import delete, select
@@ -407,6 +407,13 @@ async def batch_toggle_courses(
 
 # ── Enrollment Management ──
 
+def _fmt_enrolled_at(value: datetime | None) -> str | None:
+    """enrolled_at 由 SQLite CURRENT_TIMESTAMP 寫入（UTC），輸出轉台北時間。"""
+    if not value:
+        return None
+    return (value + timedelta(hours=8)).strftime("%Y-%m-%d %H:%M:%S")
+
+
 @router.get("/enrollments", response_model=list[EnrollmentResponse])
 async def list_enrollments(
     course_id: int | None = Query(None),
@@ -435,7 +442,7 @@ async def list_enrollments(
             "course_id": e.course_id,
             "course_name": e.course.name if e.course else "",
             "status": e.status,
-            "enrolled_at": str(e.enrolled_at) if e.enrolled_at else None,
+            "enrolled_at": _fmt_enrolled_at(e.enrolled_at),
         }
         for e in enrollments
     ]
@@ -486,7 +493,7 @@ async def export_all_courses(
                 "course_id": e.course_id,
                 "student_name": s.student_name,
                 "school": s.school,
-                "enrolled_at": str(e.enrolled_at) if e.enrolled_at else None,
+                "enrolled_at": _fmt_enrolled_at(e.enrolled_at),
             }
             for e, s in enrollments
         ],
@@ -1042,20 +1049,27 @@ async def _build_session_response(db: AsyncSession, session_id: int) -> SessionR
     exam_cols = _parse_exam_columns(session.exam_columns)
     punch_map = await _session_punch_map(db, session)
     leave_map = await _session_leave_map(db, session)
-    # 只顯示目前仍在此課程 active 選課的學生（退選者保留 DB 紀錄但不顯示）
-    enrolled_ids = set(
-        (
-            await db.execute(
-                select(Enrollment.student_id).where(
-                    Enrollment.course_id == session.course_id,
-                    Enrollment.status == "active",
-                )
-            )
-        ).scalars().all()
+    # 名單規則（12/08 客戶確認）：
+    # - 過去日期或已簽核 → 固定存檔當下的名單，不隨選課管理增減
+    # - 今天（含之後）且未簽核 → 跟著目前 active 選課走（當天突發狀況可直接在選課管理增減）
+    frozen = session.entry_date < datetime.now(attendance_service.TAIPEI_TZ).date() or any(
+        sr.parent_signed for sr in session.student_records
     )
+    enrolled_ids = None
+    if not frozen:
+        enrolled_ids = set(
+            (
+                await db.execute(
+                    select(Enrollment.student_id).where(
+                        Enrollment.course_id == session.course_id,
+                        Enrollment.status == "active",
+                    )
+                )
+            ).scalars().all()
+        )
     students = []
     for sr in session.student_records:
-        if sr.student_id not in enrolled_ids:
+        if enrolled_ids is not None and sr.student_id not in enrolled_ids:
             continue
         custom_scores = {}
         if sr.custom_scores:

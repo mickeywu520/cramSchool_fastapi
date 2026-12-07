@@ -1,4 +1,4 @@
-"""退選學生在數位聯絡簿的顯示規則（C 方案：讀取時過濾、資料保留）。"""
+"""退選學生在數位聯絡簿的顯示規則（過去固定名單，當天跟著選課走）。"""
 
 import shutil
 import tempfile
@@ -110,27 +110,36 @@ class CommunicationVisibilityTest(unittest.IsolatedAsyncioTestCase):
             enrollment.status = status
             await db.commit()
 
-    async def test_removed_student_hidden_but_record_kept(self):
+    async def test_past_session_keeps_removed_student(self):
+        """日期已過的聯絡簿凍結名單，退選學生仍保留（12/07 客戶回報人數被改動）。"""
         student_id, course_id = await self.seed()
         session_id = await self.create_session(student_id, course_id)
+        await self.remove_enrollment(student_id, course_id)
 
         async with self.sessions() as db:
             response = await _build_session_response(db, session_id)
             self.assertEqual([s.student_id for s in response.students], [student_id])
-
-        await self.remove_enrollment(student_id, course_id)
-
-        # 後台聯絡簿不再顯示
-        async with self.sessions() as db:
-            response = await _build_session_response(db, session_id)
-            self.assertEqual(response.students, [])
-            # 但資料仍在 DB
+            # 資料仍在 DB
             records = (await db.execute(
                 select(CommunicationSessionStudent).where(
                     CommunicationSessionStudent.session_id == session_id
                 )
             )).scalars().all()
             self.assertEqual(len(records), 1)
+
+    async def test_today_session_follows_enrollment(self):
+        """當天的聯絡簿跟著目前選課走：刪掉選課後該生就不顯示（12/08 客戶確認）。"""
+        student_id, course_id = await self.seed()
+        session_id = await self.create_session(student_id, course_id)
+        async with self.sessions() as db:
+            session = await db.get(CommunicationCourseSession, session_id)
+            session.entry_date = datetime.now(TAIPEI_TZ).date()
+            await db.commit()
+        await self.remove_enrollment(student_id, course_id)
+
+        async with self.sessions() as db:
+            response = await _build_session_response(db, session_id)
+            self.assertEqual(response.students, [])
 
     async def test_save_does_not_delete_hidden_records(self):
         student_id, course_id = await self.seed()
