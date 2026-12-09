@@ -114,6 +114,7 @@ class EnrollmentResponse(BaseModel):
     id: int
     student_id: int
     student_name: str
+    remark: str | None = None
     school: str = ""
     course_id: int
     course_name: str

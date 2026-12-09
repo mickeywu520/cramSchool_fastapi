@@ -67,6 +67,7 @@ def _leave_dict(leave) -> dict:
         "status": leave.status,
         "course_name": leave.course.name if leave.course else None,
         "student_name": leave.student.student_name if leave.student else None,
+        "remark": leave.student.remark if leave.student else None,
         "requested_room_id": leave.requested_room_id,
         "requested_room_code": (
             leave.requested_room.display_name if leave.requested_room else None

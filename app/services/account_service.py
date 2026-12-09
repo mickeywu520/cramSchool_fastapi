@@ -85,6 +85,7 @@ async def list_accounts(
                 {
                     "id": s.id,
                     "student_name": s.student_name,
+                    "remark": s.remark,
                     "id_number": s.id_number,
                     "grade": s.grade,
                     "followup_status": s.followup_status,

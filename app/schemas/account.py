@@ -8,6 +8,7 @@ from pydantic import BaseModel
 class AccountStudentBrief(BaseModel):
     id: int
     student_name: str
+    remark: str | None = None
     id_number: str | None = None
     grade: str | None = None
     followup_status: str | None = None

@@ -23,7 +23,7 @@ class StudentSessionData(BaseModel):
     homework_material: str | None = None
     homework_workbook: str | None = None
     exam_score: int | None = None
-    custom_scores: dict[str, int] = {}
+    custom_scores: dict[str, int | None] = {}
     tutoring_attendance: bool = False
     reschedule_date: date | None = None
     notes: str | None = None
@@ -58,6 +58,7 @@ class StudentSessionResponse(BaseModel):
     id: int
     student_id: int
     student_name: str
+    remark: str | None = None
     arrival_time: str | None = None
     departure_time: str | None = None
     progress: str | None = None
@@ -70,7 +71,7 @@ class StudentSessionResponse(BaseModel):
     homework_material: str | None = None
     homework_workbook: str | None = None
     exam_score: int | None = None
-    custom_scores: dict[str, int] = {}
+    custom_scores: dict[str, int | None] = {}
     tutoring_attendance: bool = False
     reschedule_date: date | None = None
     notes: str | None = None

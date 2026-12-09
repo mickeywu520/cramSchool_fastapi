@@ -26,6 +26,7 @@ class LeaveApplicationResponse(BaseModel):
     status: str
     course_name: str | None = None
     student_name: str | None = None
+    remark: str | None = None
     requested_room_id: int | None = None
     requested_room_code: str | None = None
     requested_makeup_date: date | None = None

@@ -1095,6 +1095,7 @@ async def _build_session_response(db: AsyncSession, session_id: int) -> SessionR
             id=sr.id,
             student_id=sr.student_id,
             student_name=sr.student.student_name if sr.student else "",
+            remark=sr.student.remark if sr.student else None,
             arrival_time=arrival_time,
             departure_time=departure_time,
             progress=sr.progress,
