@@ -380,8 +380,6 @@ async def get_my_score_history(db: AsyncSession, user_id: int, student_id: int |
                 round(sum(class_scores) / len(class_scores), 1) if class_scores else None
             )
             scores: dict[str, int] = {}
-            if record.exam_score is not None:
-                scores["分數"] = record.exam_score
             custom = {}
             if record.custom_scores:
                 try:
@@ -394,6 +392,10 @@ async def get_my_score_history(db: AsyncSession, user_id: int, student_id: int |
                         scores[str(name)] = int(val)
                     except (ValueError, TypeError):
                         continue
+            # 分數改由老師自建欄位後，exam_score 只是第一欄的副本，不再重複顯示；
+            # 只有舊資料完全沒有自訂欄位時才退回顯示「分數」
+            if not scores and record.exam_score is not None:
+                scores["分數"] = record.exam_score
             if not scores:
                 continue
             avg = round(sum(scores.values()) / len(scores), 1)
