@@ -15,7 +15,7 @@ from app.models.homework import HomeworkRecord
 from app.models.student import Student
 from app.models.teacher import Teacher
 from app.models.user import User
-from app.utils.exceptions import ConflictException, NotFoundException
+from app.utils.exceptions import ConflictException, NotFoundException, ValidationException
 from app.utils.security import hash_password, verify_password
 
 
@@ -157,6 +157,37 @@ async def update_student(
             raise ConflictException("請先設定學生登入帳號")
     elif account_changed and not student.user_id:
         raise ConflictException("請設定學生登入密碼")
+
+    # 家長可修改自己的登入帳號名稱與信箱（12/14 客戶需求）
+    parent_username = (data.get("parent_username") or "").strip()
+    parent_email = (data.get("parent_email") or "").strip()
+    if (parent_username or parent_email) and student.parent_user_id:
+        parent = await db.get(User, student.parent_user_id)
+        if parent:
+            if parent_username and parent_username != parent.username:
+                taken = (
+                    await db.execute(
+                        select(User.id).where(
+                            User.username == parent_username, User.id != parent.id
+                        ).limit(1)
+                    )
+                ).scalar_one_or_none()
+                if taken is not None:
+                    raise ConflictException("此帳號名稱已被使用")
+                parent.username = parent_username
+            if parent_email and parent_email != parent.email:
+                if "@" not in parent_email:
+                    raise ValidationException("家長信箱格式不正確")
+                taken = (
+                    await db.execute(
+                        select(User.id).where(
+                            User.email == parent_email, User.id != parent.id
+                        ).limit(1)
+                    )
+                ).scalar_one_or_none()
+                if taken is not None:
+                    raise ConflictException("此信箱已被註冊")
+                parent.email = parent_email
 
     if data.get("interested_subjects") is not None:
         student.interested_subjects = json.dumps(data["interested_subjects"], ensure_ascii=False)

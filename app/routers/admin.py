@@ -733,7 +733,7 @@ def _parse_exam_columns(raw: str | None) -> list[ExamColumnDef]:
         return []
 
 
-def _tutoring_auto(exam_score: int | None, threshold: int | None) -> bool:
+def _tutoring_auto(exam_score: float | None, threshold: int | None) -> bool:
     if exam_score is not None and threshold is not None:
         return exam_score < threshold
     return False

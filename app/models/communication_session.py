@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -56,7 +56,7 @@ class CommunicationSessionStudent(Base):
     handout_status: Mapped[str | None] = mapped_column(String(10), nullable=True, default=None)
     homework_material: Mapped[str | None] = mapped_column(String(10), nullable=True, default=None)
     homework_workbook: Mapped[str | None] = mapped_column(String(10), nullable=True, default=None)
-    exam_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    exam_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     custom_scores: Mapped[str | None] = mapped_column(Text, nullable=True)
     tutoring_attendance: Mapped[bool] = mapped_column(Boolean, default=False)
     reschedule_date: Mapped[date | None] = mapped_column(Date, nullable=True)

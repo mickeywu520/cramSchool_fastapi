@@ -62,6 +62,8 @@ class StudentUpdateRequest(BaseModel):
     home_phone: str | None = None
     id_number: str | None = Field(None, max_length=20)
     login_password: str | None = Field(None, min_length=6, max_length=128)
+    parent_username: str | None = Field(None, max_length=50)
+    parent_email: str | None = Field(None, max_length=255)
     branch_id: int | None = None
 
 

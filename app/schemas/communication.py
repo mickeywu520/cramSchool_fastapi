@@ -35,8 +35,8 @@ class StudentSessionEntry(BaseModel):
     arrival_time: str | None = None
     departure_time: str | None = None
     handout_status: str | None = None
-    exam_score: int | None = None
-    custom_scores: dict[str, int | None] = {}
+    exam_score: float | None = None
+    custom_scores: dict[str, float | None] = {}
     class_average: float | None = None
     tutoring_attendance: bool = False
     notes: str | None = None
