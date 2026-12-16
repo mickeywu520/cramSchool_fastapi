@@ -17,7 +17,7 @@ from app.models import (
     Enrollment,
     Student,
 )
-from app.routers.admin import _apply_session_content, _build_session_response
+from app.routers.admin import _apply_session_content, _build_session_response, list_enrollments, list_students
 from app.schemas.communication import StudentSessionEntry
 from app.schemas.communication_session import SessionCreateRequest, StudentSessionData
 from app.services import communication_service
@@ -174,6 +174,80 @@ class CommunicationVisibilityTest(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db:
             response = await _build_session_response(db, session_id)
             self.assertEqual([s.student_id for s in response.students], [student_id])
+
+    async def test_students_sorted_by_enrollment_time(self):
+        """聯絡簿學生排序要跟選課管理一致：依加入選課時間（舊到新）。"""
+        async with self.sessions() as db:
+            students = [
+                Student(
+                    student_name=f"kid{i}",
+                    gender="M",
+                    birth_date=date(2010, 1, 1),
+                    school="school",
+                    grade="5",
+                    parent_name="parent",
+                    phone="0912345678",
+                )
+                for i in range(3)
+            ]
+            course = Course(
+                name="math",
+                category="subject",
+                subject="math",
+                days_of_week=str(self.day.isoweekday()),
+                start_date=self.day - timedelta(days=30),
+                end_date=self.day + timedelta(days=30),
+                start_time="1830",
+                end_time="1930",
+                is_active=True,
+                is_teaching=True,
+            )
+            db.add_all([*students, course])
+            await db.flush()
+            # 加入順序：2 → 0 → 1
+            for offset, idx in enumerate([2, 0, 1]):
+                db.add(Enrollment(
+                    student_id=students[idx].id,
+                    course_id=course.id,
+                    enrolled_at=datetime.combine(
+                        self.day - timedelta(days=30 - offset), datetime.min.time()
+                    ),
+                ))
+            session = CommunicationCourseSession(course_id=course.id, entry_date=self.day)
+            db.add(session)
+            await db.flush()
+            # 存檔順序故意相反
+            await _apply_session_content(db, session, SessionCreateRequest(
+                course_id=course.id,
+                entry_date=self.day,
+                students=[
+                    StudentSessionData(student_id=s.id)
+                    for s in [students[1], students[0], students[2]]
+                ],
+            ))
+            await db.commit()
+            session_id = session.id
+            expected = [students[2].id, students[0].id, students[1].id]
+
+            response = await _build_session_response(db, session_id)
+            self.assertEqual([s.student_id for s in response.students], expected)
+
+            listed = await list_students(
+                course_id=course.id,
+                grade_level=None,
+                search=None,
+                db=db,
+                current_user=None,
+            )
+            self.assertEqual([s["id"] for s in listed], expected)
+
+            enrollments = await list_enrollments(
+                course_id=course.id,
+                student_id=None,
+                db=db,
+                current_user=None,
+            )
+            self.assertEqual([e["student_id"] for e in enrollments], expected)
 
     async def test_parent_entry_keeps_per_student_fields(self):
         """家長端 schema 不可把逐生欄位吃掉（Pydantic 預設忽略多餘欄位）。"""

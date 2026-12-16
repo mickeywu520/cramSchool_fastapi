@@ -103,7 +103,10 @@ async def list_students(
         query = query.join(Enrollment).where(
             Enrollment.course_id == course_id, Enrollment.status == "active"
         )
-    query = query.order_by(Student.created_at.asc())
+        # 與選課管理一致：依加入選課時間排序（舊到新）
+        query = query.order_by(Enrollment.enrolled_at.asc(), Enrollment.id.asc())
+    else:
+        query = query.order_by(Student.created_at.asc())
     result = await db.execute(query)
     students = result.scalars().all()
     return [
@@ -429,7 +432,7 @@ async def list_enrollments(
         query = query.where(Enrollment.course_id == course_id)
     if student_id:
         query = query.where(Enrollment.student_id == student_id)
-    query = query.order_by(Enrollment.enrolled_at.desc())
+    query = query.order_by(Enrollment.enrolled_at.asc(), Enrollment.id.asc())
     result = await db.execute(query)
     enrollments = result.scalars().all()
     return [
@@ -1055,20 +1058,24 @@ async def _build_session_response(db: AsyncSession, session_id: int) -> SessionR
     frozen = session.entry_date < datetime.now(attendance_service.TAIPEI_TZ).date() or any(
         sr.parent_signed for sr in session.student_records
     )
-    enrolled_ids = None
-    if not frozen:
-        enrolled_ids = set(
-            (
-                await db.execute(
-                    select(Enrollment.student_id).where(
-                        Enrollment.course_id == session.course_id,
-                        Enrollment.status == "active",
-                    )
-                )
-            ).scalars().all()
+    enroll_ids = (
+        await db.execute(
+            select(Enrollment.student_id)
+            .where(
+                Enrollment.course_id == session.course_id,
+                Enrollment.status == "active",
+            )
+            .order_by(Enrollment.enrolled_at.asc(), Enrollment.id.asc())
         )
+    ).scalars().all()
+    enroll_order = {sid: i for i, sid in enumerate(enroll_ids)}
+    enrolled_ids = set(enroll_ids) if not frozen else None
     students = []
-    for sr in session.student_records:
+    # 學生排序跟選課管理一致；已不在名單的舊學生排最後（保留原順序）
+    for sr in sorted(
+        session.student_records,
+        key=lambda r: enroll_order.get(r.student_id, len(enroll_order)),
+    ):
         if enrolled_ids is not None and sr.student_id not in enrolled_ids:
             continue
         custom_scores = {}
