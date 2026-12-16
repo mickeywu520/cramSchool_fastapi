@@ -254,6 +254,36 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValidationException):
                 await create_manual_punch(db, first_id, self.day, "25:99", course_a, "teacher")
 
+    async def test_overview_students_follow_enrollment_order(self):
+        """簽到記錄的學生排序跟選課管理一致，不是姓名排序。"""
+        async with self.sessions() as db:
+            zoe = self.student("Zoe", "B1111111")
+            amy = self.student("Amy", "B2222222")
+            course = self.course("order", "1830", "1930")
+            db.add_all([zoe, amy, course])
+            await db.flush()
+            db.add_all([
+                Enrollment(
+                    student_id=zoe.id,
+                    course_id=course.id,
+                    enrolled_at=datetime.combine(self.day - timedelta(days=10), time.min),
+                ),
+                Enrollment(
+                    student_id=amy.id,
+                    course_id=course.id,
+                    enrolled_at=datetime.combine(self.day - timedelta(days=5), time.min),
+                ),
+            ])
+            await db.commit()
+
+            overview = await get_attendance_overview(db, self.day)
+
+        courses = {c["course_id"]: c for g in overview for c in g["courses"]}
+        self.assertEqual(
+            [s["student_id"] for s in courses[course.id]["students"]],
+            [zoe.id, amy.id],
+        )
+
     async def test_overview_other_category_lists_students_without_course(self):
         first_id, _, _, _, _ = await self.seed()
         async with self.sessions() as db:

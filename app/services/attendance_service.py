@@ -879,7 +879,13 @@ async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[di
                     Enrollment.status == "active",
                 ),
             )
-            .order_by(Course.start_time.asc(), Course.id.asc())
+            # 學生依加入選課時間排，跟選課管理一致
+            .order_by(
+                Course.start_time.asc(),
+                Course.id.asc(),
+                Enrollment.enrolled_at.asc(),
+                Enrollment.id.asc(),
+            )
         )
     ).all()
     courses: dict[int, dict] = {}
@@ -943,7 +949,6 @@ async def get_attendance_overview(db: AsyncSession, punch_date: date) -> list[di
                 "first_punch": _fmt_hhmm_dt(first),
                 "last_punch": _fmt_hhmm_dt(last),
             })
-        students.sort(key=lambda item: item["student_name"])
         groups.setdefault(branch, []).append({
             "course_id": course.id,
             "course_name": course.name,
