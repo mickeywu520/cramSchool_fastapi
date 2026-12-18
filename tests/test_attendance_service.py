@@ -29,6 +29,7 @@ from app.services.attendance_service import (
     get_class_attendance,
     get_daily_events,
     ingest_events,
+    stored_card_candidates,
 )
 from app.utils.exceptions import ValidationException
 from app.services.communication_service import get_session_entries
@@ -684,6 +685,31 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
                 ),
                 0,
             )
+
+
+    async def test_digit_only_padded_hex_card_matches_punch(self):
+        # 16 碼補零 hex 全數字不可被當十進位，否則刷卡對不到學生
+        self.assertIn(0x24882696, stored_card_candidates("0000000024882696"))
+        self.assertNotIn(0x017BAE08, stored_card_candidates("0000000024882696"))
+        self.assertIn(12345678, stored_card_candidates("12345678"))
+
+        async with self.sessions() as db:
+            student = self.student("digit-card", "0000000024882696")
+            course = self.course("digit", "1800", "1900")
+            db.add_all([student, course])
+            await db.flush()
+            db.add(self.enrollment(student.id, course.id))
+            await db.commit()
+            student_id, course_id = student.id, course.id
+
+        async with self.sessions() as db:
+            results = await ingest_events(
+                db, [self.event("digit-punch", f"{self.day.isoformat()}T18:00:00+08:00", "24882696")]
+            )
+            await db.commit()
+            self.assertEqual(results[0]["status"], "ok")
+            self.assertEqual(results[0]["student_id"], student_id)
+            self.assertEqual(results[0]["course_id"], course_id)
 
 
 if __name__ == "__main__":

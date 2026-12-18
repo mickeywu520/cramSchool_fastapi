@@ -105,7 +105,8 @@ def stored_card_candidates(card_number: str | None) -> set[int]:
             pass
         return result
 
-    if value.isdigit():
+    # 16 碼補零 hex 若剛好全數字（如 0000000024882696），不能當十進位，否則對不到刷卡 uid_hex
+    if value.isdigit() and len(value) != 16:
         result.add(int(value) & 0xFFFFFFFF)
         return result
 
