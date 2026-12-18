@@ -1,6 +1,6 @@
 """Communication book router."""
 
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
@@ -18,6 +18,7 @@ from app.schemas.communication import (
     StudentInfo,
 )
 from app.services import communication_service
+from app.services.attendance_service import TAIPEI_TZ
 
 router = APIRouter(prefix="/communication", tags=["Communication Book"])
 
@@ -74,8 +75,8 @@ async def get_weekly(
 ):
     student = await _get_student(db, current_user.id, student_id)
     entries = await communication_service.get_session_weekly(db, student.id, week_start)
-    from datetime import timedelta
-    ws = week_start or (date.today() - timedelta(days=date.today().weekday()))
+    today = datetime.now(TAIPEI_TZ).date()
+    ws = week_start or (today - timedelta(days=today.weekday()))
     return WeeklyResponse(
         student=StudentInfo(
             id=student.id, student_name=student.student_name,

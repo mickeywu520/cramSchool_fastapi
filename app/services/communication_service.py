@@ -152,7 +152,7 @@ async def get_session_weekly(
     db: AsyncSession, student_id: int, week_start: date | None = None
 ) -> list[dict]:
     if week_start is None:
-        today = date.today()
+        today = datetime.now(TAIPEI_TZ).date()
         week_start = today - timedelta(days=today.weekday())
     week_end = week_start + timedelta(days=6)
 
@@ -368,7 +368,7 @@ async def get_weekly_entries(
     db: AsyncSession, student_id: int, week_start: date | None = None
 ) -> list[CommunicationBookEntry]:
     if week_start is None:
-        today = date.today()
+        today = datetime.now(TAIPEI_TZ).date()
         week_start = today - timedelta(days=today.weekday())
     week_end = week_start + timedelta(days=6)
 
