@@ -1,6 +1,6 @@
 """Authentication router - register, login, refresh, logout."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,9 +40,11 @@ async def check_username(username: str, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/login", response_model=LoginResponse)
-async def login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
+async def login(data: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)):
     result = await auth_service.login_user(db, data.email, data.password)
     await db.commit()
+    user_info = result["user"]
+    request.state.log_user = f"{data.email}({user_info['role']},#{user_info['id']})"
     return result
 
 

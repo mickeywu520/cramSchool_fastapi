@@ -14,6 +14,15 @@ from app.utils.security import decode_token
 security_scheme = HTTPBearer(auto_error=False)
 
 
+def _log_user_label(user: User) -> str:
+    account = user.username or user.email
+    if not account and user.student is not None:
+        account = f"{user.student.student_name}({user.student.id_number})"
+    if not account and user.teacher is not None:
+        account = user.teacher.name
+    return f"{account or f'user#{user.id}'}({user.role},#{user.id})"
+
+
 async def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security_scheme),
@@ -42,6 +51,8 @@ async def get_current_user(
     if user is None or not user.is_active:
         raise UnauthorizedException("User not found or inactive")
 
+    # 給請求 log 顯示目前使用者（middleware / uvicorn access log）
+    request.state.log_user = _log_user_label(user)
     return user
 
 

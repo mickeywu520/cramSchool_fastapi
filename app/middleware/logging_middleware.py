@@ -1,17 +1,22 @@
 """API request logging middleware."""
 
+import contextvars
 import logging
 import re
 import time
 
-from fastapi import Request
-from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
-from starlette.responses import Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from uvicorn.logging import AccessFormatter
 
 logger = logging.getLogger("cramschool.api")
 
 HEALTH_PATH = "/api/v1/health"
+
+# 目前請求的使用者（由 auth_middleware 寫入 request.state.log_user），
+# 純 ASGI middleware 在請求結束時設定，讓同一個 task 的 uvicorn access log 也讀得到。
+current_log_user: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "log_user", default=None
+)
 
 # 給 GCP log 看的請求說明：依 method + 路徑比對，第一個命中就回傳；
 # 只看路徑樣式（不含 body），所以 OPTIONS 預檢請求也會帶上同一句說明。
@@ -155,16 +160,20 @@ class HealthLogFilter(logging.Filter):
 
 
 class DetailedAccessFormatter(AccessFormatter):
-    """在 uvicorn access log 行尾補上請求說明（例：| 家長簽核）。"""
+    """在 uvicorn access log 行尾補上請求說明與目前使用者（例：| 家長簽核 | 用戶=...）。"""
 
     def formatMessage(self, record: logging.LogRecord) -> str:
         line = super().formatMessage(record)
+        suffix = ""
         args = record.args
         if isinstance(args, tuple) and len(args) == 5:
             detail = describe_request(str(args[1]), str(args[2]))
             if detail:
-                return f"{line} | {detail}"
-        return line
+                suffix += f" | {detail}"
+        user = current_log_user.get()
+        if user:
+            suffix += f" | 用戶={user}"
+        return f"{line}{suffix}"
 
 
 def install_access_log_hooks() -> None:
@@ -184,21 +193,45 @@ def install_access_log_hooks() -> None:
         ))
 
 
-class RequestLoggingMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        if request.url.path == HEALTH_PATH:
-            return await call_next(request)
-        start_time = time.time()
-        response = await call_next(request)
-        duration_ms = (time.time() - start_time) * 1000
-        detail = describe_request(request.method, request.url.path)
+class RequestLoggingMiddleware:
+    """純 ASGI middleware：記錄請求說明與使用者，健康檢查不記。"""
 
-        logger.info(
-            "%s %s -> %s (%.0fms)%s",
-            request.method,
-            request.url.path,
-            response.status_code,
-            duration_ms,
-            f" | {detail}" if detail else "",
-        )
-        return response
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+        if path == HEALTH_PATH:
+            await self.app(scope, receive, send)
+            return
+        start_time = time.time()
+        status_code = 0
+
+        async def send_wrapper(message: Message) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = message["status"]
+            await send(message)
+
+        current_log_user.set(None)
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            user_label = scope.get("state", {}).get("log_user")
+            if user_label:
+                current_log_user.set(user_label)
+            duration_ms = (time.time() - start_time) * 1000
+            method = scope.get("method", "")
+            detail = describe_request(method, path)
+            logger.info(
+                "%s %s -> %s (%.0fms)%s%s",
+                method,
+                path,
+                status_code,
+                duration_ms,
+                f" | {detail}" if detail else "",
+                f" | 用戶={user_label}" if user_label else "",
+            )
