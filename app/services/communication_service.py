@@ -187,6 +187,37 @@ async def get_session_weekly(
     ]
 
 
+async def _fill_today_enrolled(db: AsyncSession, record: CommunicationSessionStudent) -> None:
+    """簽核會凍結名單；今天（含之後）的紀錄先補齊目前 active 選課學生，
+    避免打卡自動建立、只含已刷卡學生的名單被凍結（12/19 客戶回報人數只有 20 多人）。"""
+    session = record.session
+    if session is None or session.entry_date < datetime.now(TAIPEI_TZ).date():
+        return
+    existing = set(
+        (
+            await db.execute(
+                select(CommunicationSessionStudent.student_id).where(
+                    CommunicationSessionStudent.session_id == session.id
+                )
+            )
+        ).scalars().all()
+    )
+    enrolled = (
+        await db.execute(
+            select(Enrollment.student_id).where(
+                Enrollment.course_id == session.course_id,
+                Enrollment.status == "active",
+            )
+        )
+    ).scalars().all()
+    for student_id in enrolled:
+        if student_id not in existing:
+            db.add(CommunicationSessionStudent(
+                session_id=session.id, student_id=student_id
+            ))
+    await db.flush()
+
+
 async def submit_session_feedback(
     db: AsyncSession, entry_id: int, student_id: int, is_signed: bool
 ) -> CommunicationSessionStudent:
@@ -196,6 +227,7 @@ async def submit_session_feedback(
             CommunicationSessionStudent.id == entry_id,
             CommunicationSessionStudent.student_id == student_id,
         )
+        .options(selectinload(CommunicationSessionStudent.session))
     )
     record = result.scalar_one_or_none()
     if not record:
@@ -208,6 +240,7 @@ async def submit_session_feedback(
     record.parent_signed = is_signed
     if is_signed:
         record.parent_signed_at = datetime.now(timezone.utc)
+        await _fill_today_enrolled(db, record)
 
     await db.flush()
     return record

@@ -324,5 +324,50 @@ class CommunicationVisibilityTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(weekly, [])
 
 
+    async def test_signing_today_punch_session_fills_enrolled_students(self):
+        """12/19 客戶回報：打卡自動建立只含已刷卡學生的名單，家長一簽核就凍結；
+        簽核當下要先補齊目前 active 選課學生，今天人數才不會少。"""
+        student_id, course_id = await self.seed()
+        async with self.sessions() as db:
+            other = Student(
+                student_name="kid2",
+                gender="M",
+                birth_date=date(2010, 1, 1),
+                school="school",
+                grade="5",
+                parent_name="parent",
+                phone="0912345678",
+                followup_status="在籍",
+            )
+            db.add(other)
+            await db.flush()
+            db.add(Enrollment(
+                student_id=other.id,
+                course_id=course_id,
+                enrolled_at=datetime.combine(self.day - timedelta(days=30), datetime.min.time()),
+            ))
+            session = CommunicationCourseSession(
+                course_id=course_id,
+                entry_date=datetime.now(TAIPEI_TZ).date(),
+                punch_generated=True,
+            )
+            db.add(session)
+            await db.flush()
+            record = CommunicationSessionStudent(session_id=session.id, student_id=student_id)
+            db.add(record)
+            await db.commit()
+            session_id, record_id, other_id = session.id, record.id, other.id
+
+        async with self.sessions() as db:
+            await communication_service.submit_session_feedback(db, record_id, student_id, True)
+            await db.commit()
+
+        async with self.sessions() as db:
+            response = await _build_session_response(db, session_id)
+            self.assertEqual(
+                {s.student_id for s in response.students}, {student_id, other_id}
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
