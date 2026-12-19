@@ -17,7 +17,7 @@ from app.middleware.exception_handler import (
     global_exception_handler,
     http_exception_handler,
 )
-from app.middleware.logging_middleware import RequestLoggingMiddleware
+from app.middleware.logging_middleware import RequestLoggingMiddleware, install_access_log_hooks
 from app.routers import routers
 from app.services.grade_service import grade_rollover_loop
 from app.utils.exceptions import AppException
@@ -66,6 +66,7 @@ for static_dir in ["banners", "teachers"]:
 
 @app.on_event("startup")
 async def on_startup():
+    install_access_log_hooks()
     await init_db()
     await seed_database()
     # 每年 7/1 自動升級年級（啟動即檢查，之後每小時）
