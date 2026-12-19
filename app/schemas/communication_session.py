@@ -104,6 +104,7 @@ class SessionResponse(BaseModel):
     class_announcements: str | None = None
     exam_columns: list[ExamColumnDef] = []
     students: list[StudentSessionResponse] = []
+    enrolled_count: int = 0
     created_at: datetime | None = None
     updated_at: datetime | None = None
 

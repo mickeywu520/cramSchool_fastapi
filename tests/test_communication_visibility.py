@@ -141,6 +141,27 @@ class CommunicationVisibilityTest(unittest.IsolatedAsyncioTestCase):
             response = await _build_session_response(db, session_id)
             self.assertEqual(response.students, [])
 
+    async def test_signed_today_session_still_follows_enrollment(self):
+        """12/19 客戶確認：家長簽核不再凍結名單，只有日期已過才凍結。"""
+        student_id, course_id = await self.seed()
+        session_id = await self.create_session(student_id, course_id)
+        async with self.sessions() as db:
+            session = await db.get(CommunicationCourseSession, session_id)
+            session.entry_date = datetime.now(TAIPEI_TZ).date()
+            record = (await db.execute(
+                select(CommunicationSessionStudent).where(
+                    CommunicationSessionStudent.session_id == session_id
+                )
+            )).scalar_one()
+            record.parent_signed = True
+            await db.commit()
+        await self.remove_enrollment(student_id, course_id)
+
+        async with self.sessions() as db:
+            response = await _build_session_response(db, session_id)
+            self.assertEqual(response.students, [])
+            self.assertEqual(response.enrolled_count, 0)
+
     async def test_save_does_not_delete_hidden_records(self):
         student_id, course_id = await self.seed()
         session_id = await self.create_session(student_id, course_id)
@@ -367,6 +388,7 @@ class CommunicationVisibilityTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 {s.student_id for s in response.students}, {student_id, other_id}
             )
+            self.assertEqual(response.enrolled_count, 2)
 
 
 if __name__ == "__main__":

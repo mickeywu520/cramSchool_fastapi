@@ -1052,12 +1052,10 @@ async def _build_session_response(db: AsyncSession, session_id: int) -> SessionR
     exam_cols = _parse_exam_columns(session.exam_columns)
     punch_map = await _session_punch_map(db, session)
     leave_map = await _session_leave_map(db, session)
-    # 名單規則（12/08 客戶確認）：
-    # - 過去日期或已簽核 → 固定存檔當下的名單，不隨選課管理增減
-    # - 今天（含之後）且未簽核 → 跟著目前 active 選課走（當天突發狀況可直接在選課管理增減）
-    frozen = session.entry_date < datetime.now(attendance_service.TAIPEI_TZ).date() or any(
-        sr.parent_signed for sr in session.student_records
-    )
+    # 名單規則（12/19 客戶確認）：
+    # - 過去日期 → 固定存檔當下的名單，不隨選課管理增減
+    # - 今天（含之後）→ 跟著目前 active 選課走（不管家長是否已簽核）
+    frozen = session.entry_date < datetime.now(attendance_service.TAIPEI_TZ).date()
     enroll_ids = (
         await db.execute(
             select(Enrollment.student_id)
@@ -1150,6 +1148,7 @@ async def _build_session_response(db: AsyncSession, session_id: int) -> SessionR
         class_announcements=session.class_announcements,
         exam_columns=exam_cols,
         students=students,
+        enrolled_count=len(enroll_ids),
         created_at=session.created_at,
         updated_at=session.updated_at,
     )
