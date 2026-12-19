@@ -950,6 +950,47 @@ async def update_session(
     return await _build_session_response(db, session_id)
 
 
+@router.post(
+    "/communication-sessions/{session_id}/sync-enrolled",
+    response_model=SessionResponse,
+)
+async def sync_session_enrolled(
+    session_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_teacher_or_admin),
+):
+    """補齊打卡自動建立的部分名單（加目前 active 選課學生，不刪既有資料）。"""
+    session = await db.get(CommunicationCourseSession, session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="找不到此聯絡簿記錄")
+
+    enrolled_ids = (
+        await db.execute(
+            select(Enrollment.student_id).where(
+                Enrollment.course_id == session.course_id,
+                Enrollment.status == "active",
+            )
+        )
+    ).scalars().all()
+    existing_ids = set(
+        (
+            await db.execute(
+                select(CommunicationSessionStudent.student_id).where(
+                    CommunicationSessionStudent.session_id == session.id
+                )
+            )
+        ).scalars().all()
+    )
+    for student_id in enrolled_ids:
+        if student_id not in existing_ids:
+            db.add(CommunicationSessionStudent(
+                session_id=session.id, student_id=student_id
+            ))
+
+    await db.commit()
+    return await _build_session_response(db, session_id)
+
+
 @router.delete("/communication-sessions/{session_id}")
 async def delete_session(
     session_id: int,

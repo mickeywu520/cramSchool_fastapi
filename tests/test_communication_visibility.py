@@ -17,7 +17,7 @@ from app.models import (
     Enrollment,
     Student,
 )
-from app.routers.admin import _apply_session_content, _build_session_response, list_enrollments, list_students
+from app.routers.admin import _apply_session_content, _build_session_response, list_enrollments, list_students, sync_session_enrolled
 from app.schemas.communication import StudentSessionEntry
 from app.schemas.communication_session import SessionCreateRequest, StudentSessionData
 from app.services import communication_service
@@ -161,6 +161,64 @@ class CommunicationVisibilityTest(unittest.IsolatedAsyncioTestCase):
             response = await _build_session_response(db, session_id)
             self.assertEqual(response.students, [])
             self.assertEqual(response.enrolled_count, 0)
+
+    async def test_sync_enrolled_fills_past_punch_session(self):
+        """過去日期打卡建立的部分名單，可按同步補齊目前 active 選課；既有內容與退選者不受影響。"""
+        student_id, course_id = await self.seed()
+        async with self.sessions() as db:
+            added = Student(
+                student_name="kid2",
+                gender="M",
+                birth_date=date(2010, 1, 1),
+                school="school",
+                grade="5",
+                parent_name="parent",
+                phone="0912345678",
+                followup_status="在籍",
+            )
+            dropped = Student(
+                student_name="kid3",
+                gender="F",
+                birth_date=date(2010, 1, 1),
+                school="school",
+                grade="5",
+                parent_name="parent",
+                phone="0912345678",
+                followup_status="在籍",
+            )
+            db.add_all([added, dropped])
+            await db.flush()
+            db.add_all([
+                Enrollment(
+                    student_id=added.id,
+                    course_id=course_id,
+                    enrolled_at=datetime.combine(self.day + timedelta(days=1), datetime.min.time()),
+                ),
+                Enrollment(
+                    student_id=dropped.id,
+                    course_id=course_id,
+                    status="dropped",
+                    enrolled_at=datetime.combine(self.day - timedelta(days=30), datetime.min.time()),
+                ),
+            ])
+            session = CommunicationCourseSession(
+                course_id=course_id, entry_date=self.day, punch_generated=True
+            )
+            db.add(session)
+            await db.flush()
+            db.add(CommunicationSessionStudent(
+                session_id=session.id, student_id=student_id, progress="既有內容"
+            ))
+            await db.commit()
+            session_id, added_id, dropped_id = session.id, added.id, dropped.id
+
+        async with self.sessions() as db:
+            response = await sync_session_enrolled(session_id, db=db, current_user=None)
+            ids = {s.student_id for s in response.students}
+            self.assertEqual(ids, {student_id, added_id})
+            self.assertNotIn(dropped_id, ids)
+            kept = next(s for s in response.students if s.student_id == student_id)
+            self.assertEqual(kept.progress, "既有內容")
 
     async def test_save_does_not_delete_hidden_records(self):
         student_id, course_id = await self.seed()
