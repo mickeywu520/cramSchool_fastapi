@@ -68,10 +68,17 @@ async def logout(
 
 @router.post("/forgot-password")
 async def forgot_password(data: ForgotPasswordRequest, db: AsyncSession = Depends(get_db)):
-    """發送重設密碼連結（統一回應，避免帳號枚舉）。"""
-    await auth_service.request_password_reset(db, data.email)
+    """發送重設密碼連結（統一回應，避免帳號枚舉；30 分鐘內重複申請不再寄信）。"""
+    email = await auth_service.request_password_reset(db, data.email)
     await db.commit()
-    return {"success": True, "message": "若此信箱或帳號存在，我們已發送重設密碼連結"}
+    if email:
+        message = (
+            f"我們已將信件發送至您的信箱 {email}。"
+            "若未收到，請先檢查垃圾郵件匣，或於 30 分鐘後 再次申請重發。"
+        )
+    else:
+        message = "若此信箱或帳號存在，我們已發送重設密碼連結"
+    return {"success": True, "message": message}
 
 
 @router.get("/reset-password/verify")

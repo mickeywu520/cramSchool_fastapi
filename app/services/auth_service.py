@@ -333,13 +333,31 @@ async def find_user_for_reset(db: AsyncSession, login_identifier: str) -> User |
     return user
 
 
-async def request_password_reset(db: AsyncSession, login_identifier: str) -> bool:
-    """產生一次性 token 並寄送重設連結。一律回 True（避免帳號枚舉）。"""
+RESET_COOLDOWN_MINUTES = 30
+
+
+async def request_password_reset(db: AsyncSession, login_identifier: str) -> str | None:
+    """產生一次性 token 並寄送重設連結。回傳收件信箱；找不到帳號回 None（避免帳號枚舉）。
+
+    30 分鐘內重複申請不再寄信，避免 SMTP 額度被短時間重發用完。
+    """
     user = await find_user_for_reset(db, login_identifier)
 
     if not user or not user.email or not user.password_hash:
         # 不論帳號是否存在都走完整流程，但只有真的找到才寄信
-        return False
+        return None
+
+    last_created = (
+        await db.execute(
+            select(PasswordResetToken.created_at)
+            .where(PasswordResetToken.user_id == user.id)
+            .order_by(PasswordResetToken.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    # created_at 由 SQLite CURRENT_TIMESTAMP 寫入，為 naive UTC
+    if last_created and datetime.now(timezone.utc).replace(tzinfo=None) - last_created < timedelta(minutes=RESET_COOLDOWN_MINUTES):
+        return user.email
 
     # 使先前未使用的 token 全數失效
     old_tokens = await db.execute(
@@ -366,7 +384,7 @@ async def request_password_reset(db: AsyncSession, login_identifier: str) -> boo
         subject="禾笙文理補習班 - 重設密碼",
         html_body=mail_service.build_password_reset_email(reset_url),
     )
-    return True
+    return user.email
 
 
 async def verify_reset_token(db: AsyncSession, token: str) -> User:
