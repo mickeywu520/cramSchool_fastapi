@@ -90,6 +90,22 @@ class PasswordResetCooldownTest(unittest.IsolatedAsyncioTestCase):
                 await db.commit()
         self.assertEqual(result["message"], EXPECTED_MESSAGE)
 
+    async def test_router_message_for_unknown_email_uses_typed_value(self):
+        with patch.object(
+            auth_service.mail_service, "send_email_async", new=AsyncMock()
+        ) as send:
+            async with self.sessions() as db:
+                result = await forgot_password(
+                    ForgotPasswordRequest(email="nobody@example.com"), db
+                )
+                await db.commit()
+        self.assertEqual(
+            result["message"],
+            "我們已將信件發送至您的信箱 nobody@example.com。"
+            "若未收到，請先檢查垃圾郵件匣，或於 30 分鐘後 再次申請重發。",
+        )
+        self.assertEqual(send.await_count, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

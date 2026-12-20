@@ -69,11 +69,14 @@ async def logout(
 @router.post("/forgot-password")
 async def forgot_password(data: ForgotPasswordRequest, db: AsyncSession = Depends(get_db)):
     """發送重設密碼連結（統一回應，避免帳號枚舉；30 分鐘內重複申請不再寄信）。"""
-    email = await auth_service.request_password_reset(db, data.email)
+    identifier = data.email.strip()
+    email = await auth_service.request_password_reset(db, identifier)
     await db.commit()
-    if email:
+    # 查無帳號但輸入的是信箱時，仍用輸入值顯示同一段文案（避免帳號枚舉）
+    shown_email = email or (identifier if "@" in identifier else None)
+    if shown_email:
         message = (
-            f"我們已將信件發送至您的信箱 {email}。"
+            f"我們已將信件發送至您的信箱 {shown_email}。"
             "若未收到，請先檢查垃圾郵件匣，或於 30 分鐘後 再次申請重發。"
         )
     else:
