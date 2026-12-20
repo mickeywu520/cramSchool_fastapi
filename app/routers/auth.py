@@ -17,6 +17,7 @@ from app.schemas.auth import (
     TokenResponse,
 )
 from app.services import auth_service
+from app.utils.exceptions import ValidationException
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -68,19 +69,18 @@ async def logout(
 
 @router.post("/forgot-password")
 async def forgot_password(data: ForgotPasswordRequest, db: AsyncSession = Depends(get_db)):
-    """發送重設密碼連結（統一回應，避免帳號枚舉；30 分鐘內重複申請不再寄信）。"""
-    identifier = data.email.strip()
-    email = await auth_service.request_password_reset(db, identifier)
+    """發送重設密碼連結；30 分鐘內重複申請不再寄信。"""
+    status, email = await auth_service.request_password_reset(db, data.email.strip())
     await db.commit()
-    # 查無帳號但輸入的是信箱時，仍用輸入值顯示同一段文案（避免帳號枚舉）
-    shown_email = email or (identifier if "@" in identifier else None)
-    if shown_email:
+    if status == "not_found":
+        raise ValidationException("您輸入的信箱或使用者名稱有誤")
+    if status == "cooldown":
         message = (
-            f"我們已將信件發送至您的信箱 {shown_email}。"
+            f"我們已將信件發送至您的信箱 {email}。"
             "若未收到，請先檢查垃圾郵件匣，或於 30 分鐘後 再次申請重發。"
         )
     else:
-        message = "若此信箱或帳號存在，我們已發送重設密碼連結"
+        message = f"我們已發送重設密碼連結至信箱{email}。"
     return {"success": True, "message": message}
 
 
