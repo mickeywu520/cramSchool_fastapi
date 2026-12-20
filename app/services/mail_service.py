@@ -5,31 +5,59 @@ import logging
 import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import formataddr
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
 
+def _smtp_config() -> tuple[str, int, str, str, str]:
+    """回傳 host, port, user, password, sender；Brevo 設定優先。"""
+    if (
+        settings.BREVO_SMTP_HOST
+        and settings.BREVO_SMTP_USER
+        and settings.BREVO_SMTP_PASSWORD
+        and settings.BREVO_SMTP_FROM_EMAIL
+    ):
+        sender = formataddr(
+            (settings.BREVO_SMTP_FROM_NAME, settings.BREVO_SMTP_FROM_EMAIL)
+        )
+        return (
+            settings.BREVO_SMTP_HOST,
+            settings.BREVO_SMTP_PORT,
+            settings.BREVO_SMTP_USER,
+            settings.BREVO_SMTP_PASSWORD,
+            sender,
+        )
+    return (
+        settings.SMTP_HOST,
+        settings.SMTP_PORT,
+        settings.SMTP_USER,
+        settings.SMTP_PASSWORD,
+        settings.SMTP_FROM or settings.SMTP_USER,
+    )
+
+
 def send_email(to_email: str, subject: str, html_body: str) -> bool:
     """Send an email via SMTP. Returns True if sent, False if only logged."""
-    if not (settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASSWORD):
+    host, port, user, password, sender = _smtp_config()
+    if not (host and user and password):
         logger.warning("[MAIL] SMTP not configured; skipping actual send.")
         logger.warning("[MAIL] To: %s | Subject: %s", to_email, subject)
         logger.warning("[MAIL] Body: %s", html_body)
         return False
 
     msg = MIMEMultipart("alternative")
-    sender = settings.SMTP_FROM or settings.SMTP_USER
     msg["From"] = sender
     msg["To"] = to_email
     msg["Subject"] = subject
     msg.attach(MIMEText(html_body, "html", "utf-8"))
 
     try:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
+        with smtplib.SMTP(host, port, timeout=15) as server:
             server.starttls()
-            server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+            server.login(user, password)
             server.send_message(msg)
         logger.info("[MAIL] Sent to %s", to_email)
         return True

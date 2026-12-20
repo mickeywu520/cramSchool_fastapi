@@ -40,6 +40,14 @@ class Settings(BaseSettings):
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = ""
+
+    # Brevo SMTP（有設定時優先使用，未設定才回退到上方 SMTP_*）
+    BREVO_SMTP_HOST: str = ""
+    BREVO_SMTP_PORT: int = 587
+    BREVO_SMTP_USER: str = ""
+    BREVO_SMTP_PASSWORD: str = ""
+    BREVO_SMTP_FROM_NAME: str = "禾笙文理補習班"
+    BREVO_SMTP_FROM_EMAIL: str = ""
     FRONTEND_URL: str = "https://www.hsedu.com.tw"
 
     # Browser Cache (public GET APIs)
