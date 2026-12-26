@@ -736,12 +736,6 @@ def _parse_exam_columns(raw: str | None) -> list[ExamColumnDef]:
         return []
 
 
-def _tutoring_auto(exam_score: float | None, threshold: int | None) -> bool:
-    if exam_score is not None and threshold is not None:
-        return exam_score < threshold
-    return False
-
-
 @router.get("/communication-sessions", response_model=list[SessionListItem])
 async def list_sessions(
     course_id: int = Query(..., description="課程 ID"),
@@ -810,7 +804,7 @@ def _add_student_records(db: AsyncSession, session, data) -> None:
             homework_workbook=sd.homework_workbook,
             exam_score=sd.exam_score,
             custom_scores=custom_json,
-            tutoring_attendance=_tutoring_auto(sd.exam_score, session.tutoring_threshold),
+            tutoring_attendance=sd.tutoring_attendance,
             reschedule_date=sd.reschedule_date,
             notes=sd.notes,
         ))
@@ -854,7 +848,7 @@ async def _replace_student_records(db: AsyncSession, session, data) -> None:
         rec.custom_scores = (
             json.dumps(sd.custom_scores, ensure_ascii=False) if sd.custom_scores else "{}"
         )
-        rec.tutoring_attendance = _tutoring_auto(sd.exam_score, session.tutoring_threshold)
+        rec.tutoring_attendance = sd.tutoring_attendance
         rec.reschedule_date = sd.reschedule_date
         rec.notes = sd.notes
     await db.flush()
