@@ -1,6 +1,7 @@
 """Communication book service."""
 
 import json
+import math
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select, or_
@@ -66,6 +67,40 @@ async def _active_enrollment_dates(
     return result
 
 
+def calculate_score_standards(scores: list[float]) -> dict[str, float] | None:
+    """五項成績指標：頂標／前標／均標／後標／底標（12/31 客戶提供算法）。"""
+    valid = sorted((s for s in scores if s is not None), reverse=True)
+    n = len(valid)
+    if n == 0:
+        return None
+    k25 = math.ceil(n * 0.25)
+    k50 = math.ceil(n * 0.5)
+    return {
+        "top": round(sum(valid[:k25]) / k25, 1),
+        "front": round(sum(valid[:k50]) / k50, 1),
+        "average": round(sum(valid) / n, 1),
+        "rear": round(sum(valid[-k50:]) / k50, 1),
+        "bottom": round(sum(valid[-k25:]) / k25, 1),
+    }
+
+
+def classify_score(
+    score: float | None, standards: dict[str, float] | None
+) -> tuple[str | None, float | None]:
+    if score is None or standards is None:
+        return None, None
+    for label, key in (
+        ("頂標", "top"),
+        ("前標", "front"),
+        ("均標", "average"),
+        ("後標", "rear"),
+        ("底標", "bottom"),
+    ):
+        if score >= standards[key]:
+            return label, standards[key]
+    return "底標", standards["bottom"]
+
+
 async def get_session_entries(
     db: AsyncSession, student_id: int, date_from: date | None = None, date_to: date | None = None
 ) -> list[dict]:
@@ -124,6 +159,7 @@ async def get_session_entries(
     course_by_session = {r.session_id: r.session.course_id for r in records if r.session}
     active_by_course = await _active_student_ids(db, set(course_by_session.values()))
     class_avgs: dict[int, float | None] = {}
+    standards_by_session: dict[int, dict[str, float] | None] = {}
     if session_ids:
         rows = (
             await db.execute(
@@ -134,7 +170,7 @@ async def get_session_entries(
                 ).where(CommunicationSessionStudent.session_id.in_(session_ids))
             )
         ).all()
-        by_session: dict[int, list[int]] = {}
+        by_session: dict[int, list[float]] = {}
         for sid, st_id, score in rows:
             if score is None:
                 continue
@@ -142,10 +178,18 @@ async def get_session_entries(
                 continue
             by_session.setdefault(sid, []).append(score)
         for sid, scores in by_session.items():
-            class_avgs[sid] = round(sum(scores) / len(scores), 1) if scores else None
+            standards = calculate_score_standards(scores)
+            standards_by_session[sid] = standards
+            class_avgs[sid] = standards["average"] if standards else None
 
     punch_map = await _load_punch_map(db, records)
-    return [_format_student_entry(r, class_avgs.get(r.session_id), punch_map) for r in records]
+    return [
+        _format_student_entry(
+            r, class_avgs.get(r.session_id), punch_map,
+            standards_by_session.get(r.session_id),
+        )
+        for r in records
+    ]
 
 
 async def get_session_weekly(
@@ -299,6 +343,7 @@ def _format_student_entry(
     r: CommunicationSessionStudent,
     class_average: float | None = None,
     punch_map: dict[tuple[int, int, date], ClassAttendance] | None = None,
+    score_standards: dict[str, float] | None = None,
 ) -> dict:
     session = r.session
     course = session.course if session else None
@@ -323,6 +368,7 @@ def _format_student_entry(
             custom_scores = json.loads(r.custom_scores)
         except (json.JSONDecodeError, TypeError):
             custom_scores = {}
+    score_level, score_level_value = classify_score(r.exam_score, score_standards)
 
     return {
         "id": r.id,
@@ -348,6 +394,8 @@ def _format_student_entry(
         "exam_score": r.exam_score,
         "custom_scores": custom_scores,
         "class_average": class_average,
+        "score_level": score_level,
+        "score_level_value": score_level_value,
         "tutoring_attendance": r.tutoring_attendance,
         "notes": r.notes,
         "parent_signed": r.parent_signed,

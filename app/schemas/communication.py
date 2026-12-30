@@ -38,6 +38,8 @@ class StudentSessionEntry(BaseModel):
     exam_score: float | None = None
     custom_scores: dict[str, float | None] = {}
     class_average: float | None = None
+    score_level: str | None = None
+    score_level_value: float | None = None
     tutoring_attendance: bool = False
     notes: str | None = None
     parent_signed: bool = False
