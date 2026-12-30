@@ -135,6 +135,18 @@ async def create_manual_punch(
     return result
 
 
+@router.delete("/attendance/events/{record_id}")
+async def delete_manual_punch(
+    record_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_teacher_or_admin),
+):
+    """刪除老師手動補登紀錄；刷卡機原始紀錄不提供刪除。"""
+    await attendance_service.delete_manual_punch(db, record_id)
+    await db.commit()
+    return {"success": True, "message": "已刪除手動補登紀錄"}
+
+
 @router.get("/attendance/events", response_model=list[AttendanceEventResponse])
 async def get_attendance_events(
     punch_date: date = Query(..., description="查詢日期 YYYY-MM-DD"),

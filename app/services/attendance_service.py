@@ -1104,6 +1104,97 @@ async def create_manual_punch(
     }
 
 
+async def _recalculate_daily_summary(db: AsyncSession, student_id: int, day: date) -> None:
+    start = datetime.combine(day, time.min, tzinfo=TAIPEI_TZ)
+    rows = (
+        await db.execute(
+            select(PunchRawEvent)
+            .where(
+                PunchRawEvent.student_id == student_id,
+                PunchRawEvent.occurred_at >= start,
+                PunchRawEvent.occurred_at < start + timedelta(days=1),
+            )
+            .order_by(PunchRawEvent.occurred_at.asc())
+        )
+    ).scalars().all()
+    daily = (
+        await db.execute(
+            select(AttendanceDaily).where(
+                AttendanceDaily.student_id == student_id,
+                AttendanceDaily.punch_date == day,
+            )
+        )
+    ).scalar_one_or_none()
+    if not rows:
+        if daily is not None:
+            await db.delete(daily)
+        return
+    if daily is None:
+        daily = AttendanceDaily(student_id=student_id, punch_date=day)
+        db.add(daily)
+    daily.first_punch = rows[0].occurred_at
+    daily.last_punch = rows[-1].occurred_at
+    daily.punch_count = len(rows)
+    daily.device_ip = rows[0].device_ip
+
+
+async def _recalculate_class_record(db: AsyncSession, record: ClassAttendance) -> None:
+    rows = (
+        await db.execute(
+            select(PunchRawEvent)
+            .where(PunchRawEvent.class_attendance_id == record.id)
+            .order_by(PunchRawEvent.occurred_at.asc())
+        )
+    ).scalars().all()
+    if rows:
+        record.punch_count = len(rows)
+        record.first_punch = rows[0].occurred_at
+        record.last_punch = rows[-1].occurred_at
+        first_punch = _taipei(record.first_punch)
+        occurrence = await _find_occurrence(
+            db, record.student_id, first_punch, course_id=record.course_id
+        )
+        if occurrence is not None:
+            record.status, record.late_minutes = _status_for_punch(occurrence, first_punch)
+        return
+    record.punch_count = 0
+    record.first_punch = None
+    record.last_punch = None
+    record.late_minutes = None
+    record.leave_id = None
+    record.status = "absent"
+    await ensure_class_attendance(
+        db,
+        record.attendance_date,
+        record.attendance_date,
+        student_id=record.student_id,
+        course_id=record.course_id,
+    )
+
+
+async def delete_manual_punch(db: AsyncSession, record_id: int) -> None:
+    """只允許刪除老師手動補登（MANUAL）的紀錄，並同步重算每日與課堂出席。"""
+    raw = await db.get(PunchRawEvent, record_id)
+    if raw is None:
+        raise NotFoundException("找不到簽到紀錄")
+    if (raw.event_code or "").upper() != "MANUAL":
+        raise ValidationException("只有手動補登的紀錄可以刪除")
+    student_id = raw.student_id
+    occurred_at = _taipei(raw.occurred_at)
+    class_record = (
+        await db.get(ClassAttendance, raw.class_attendance_id)
+        if raw.class_attendance_id is not None
+        else None
+    )
+    await db.delete(raw)
+    await db.flush()
+    if student_id is not None and occurred_at is not None:
+        await _recalculate_daily_summary(db, student_id, occurred_at.date())
+    if class_record is not None:
+        await _recalculate_class_record(db, class_record)
+    await db.flush()
+
+
 async def get_class_attendance(
     db: AsyncSession,
     date_from: date,

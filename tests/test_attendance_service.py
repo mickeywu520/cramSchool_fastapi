@@ -25,6 +25,7 @@ from app.schemas.punch import GcpPunchEvent
 from app.services.attendance_service import (
     TAIPEI_TZ,
     create_manual_punch,
+    delete_manual_punch,
     get_attendance_overview,
     get_class_attendance,
     get_daily_events,
@@ -254,6 +255,96 @@ class AttendanceServiceTest(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db:
             with self.assertRaises(ValidationException):
                 await create_manual_punch(db, first_id, self.day, "25:99", course_a, "teacher")
+
+    async def test_delete_manual_punch_removes_record_and_reconciles(self):
+        first_id, _, _, course_a, _ = await self.seed()
+        async with self.sessions() as db:
+            result = await create_manual_punch(
+                db, first_id, self.day, "18:35", course_a, "teacher@test"
+            )
+            await db.commit()
+            await delete_manual_punch(db, result["id"])
+            await db.commit()
+            self.assertEqual(
+                await db.scalar(select(func.count()).select_from(PunchRawEvent)), 0
+            )
+            self.assertEqual(
+                await db.scalar(select(func.count()).select_from(AttendanceDaily)), 0
+            )
+            record = await db.get(ClassAttendance, result["class_attendance_id"])
+            self.assertEqual(record.punch_count, 0)
+            self.assertIsNone(record.first_punch)
+            self.assertIsNone(record.last_punch)
+            self.assertEqual(record.status, "absent")
+
+    async def test_delete_physical_punch_rejected(self):
+        await self.seed()
+        async with self.sessions() as db:
+            await ingest_events(db, [
+                self.event("physical", f"{self.day.isoformat()}T18:05:00+08:00", "A1111111"),
+            ])
+            await db.commit()
+            raw_id = await db.scalar(
+                select(PunchRawEvent.id).where(PunchRawEvent.event_id == "physical")
+            )
+            with self.assertRaises(ValidationException):
+                await delete_manual_punch(db, raw_id)
+            self.assertEqual(
+                await db.scalar(select(func.count()).select_from(PunchRawEvent)), 1
+            )
+
+    async def test_delete_manual_keeps_remaining_physical_punch(self):
+        first_id, _, _, course_a, _ = await self.seed()
+        async with self.sessions() as db:
+            await ingest_events(db, [
+                self.event("physical", f"{self.day.isoformat()}T18:05:00+08:00", "A1111111"),
+            ])
+            manual = await create_manual_punch(
+                db, first_id, self.day, "18:35", course_a, "teacher@test"
+            )
+            await db.commit()
+            await delete_manual_punch(db, manual["id"])
+            await db.commit()
+            daily = (
+                await db.execute(
+                    select(AttendanceDaily).where(AttendanceDaily.student_id == first_id)
+                )
+            ).scalar_one()
+            self.assertEqual(daily.punch_count, 1)
+            record = await db.get(ClassAttendance, manual["class_attendance_id"])
+            self.assertEqual(record.punch_count, 1)
+            self.assertEqual(_hhmm(record.first_punch), "18:05")
+            self.assertEqual(record.status, "on_time")
+            overview = await get_attendance_overview(db, self.day)
+            students = {
+                s["student_id"]: s
+                for group in overview
+                for course in group["courses"]
+                for s in course["students"]
+            }
+            self.assertEqual(students[first_id]["punch_count"], 1)
+            self.assertEqual(students[first_id]["first_punch"], "18:05")
+
+    async def test_delete_manual_without_course(self):
+        async with self.sessions() as db:
+            extra = self.student("extra", "A4444444")
+            branch = Branch(name="自習室")
+            db.add_all([extra, branch])
+            await db.flush()
+            result = await create_manual_punch(
+                db, extra.id, self.day, "14:20", None, "teacher", branch_id=branch.id
+            )
+            await db.commit()
+            await delete_manual_punch(db, result["id"])
+            await db.commit()
+            self.assertEqual(
+                await db.scalar(select(func.count()).select_from(PunchRawEvent)), 0
+            )
+            self.assertEqual(
+                await db.scalar(select(func.count()).select_from(AttendanceDaily)), 0
+            )
+            overview = await get_attendance_overview(db, self.day)
+            self.assertEqual(overview[-1]["courses"][0]["students"], [])
 
     async def test_overview_students_follow_enrollment_order(self):
         """簽到記錄的學生排序跟選課管理一致，不是姓名排序。"""

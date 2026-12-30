@@ -94,6 +94,7 @@ _ROUTE_LABELS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     ("GET", re.compile(r"^/api/v1/attendance/daily$"), "查詢每日考勤"),
     ("GET", re.compile(r"^/api/v1/attendance/overview$"), "查詢考勤總覽"),
     ("GET", re.compile(r"^/api/v1/attendance/events$"), "查詢考勤紀錄"),
+    ("DELETE", re.compile(r"^/api/v1/attendance/events/\d+$"), "刪除手動補登考勤"),
     ("GET", re.compile(r"^/api/v1/attendance/class$"), "查詢課堂簽到紀錄"),
     ("GET", re.compile(r"^/api/v1/student/attendance"), "學生查詢考勤"),
     ("GET", re.compile(r"^/api/v1/student/me$"), "學生查看個人資料"),
