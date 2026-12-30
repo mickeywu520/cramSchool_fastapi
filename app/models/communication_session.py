@@ -23,6 +23,10 @@ class CommunicationCourseSession(Base):
     class_announcements: Mapped[str | None] = mapped_column(Text, nullable=True)
     exam_columns: Mapped[str | None] = mapped_column(Text, nullable=True)
     punch_generated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # 只有老師按「發送聯絡簿」並確認後才設為 True；打卡自動建立視為家長可見
+    is_published: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # 老師尚未確認發送的最新內容（JSON）；家長端只讀已發布的正式欄位
+    draft_payload: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()

@@ -498,6 +498,7 @@ async def _ensure_communication_session(
                 course_id=occurrence.course_id,
                 entry_date=occurrence.attendance_date,
                 punch_generated=True,
+                is_published=True,
             )
             db.add(session)
             await db.flush()

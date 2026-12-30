@@ -40,6 +40,8 @@ class SessionCreateRequest(BaseModel):
     class_announcements: str | None = None
     exam_columns: list[ExamColumnDef] = []
     students: list[StudentSessionData] = []
+    # False = 自動暫存草稿（家長看不到），True = 老師確認發送
+    publish: bool = False
 
 
 class SessionUpdateRequest(BaseModel):
@@ -52,6 +54,7 @@ class SessionUpdateRequest(BaseModel):
     class_announcements: str | None = None
     exam_columns: list[ExamColumnDef] | None = None
     students: list[StudentSessionData] | None = None
+    publish: bool = False
 
 
 class StudentSessionResponse(BaseModel):
@@ -96,6 +99,7 @@ class SessionResponse(BaseModel):
     course_id: int
     entry_date: date
     punch_generated: bool = False
+    is_published: bool = False
     tutoring_threshold: int | None = None
     class_progress: str | None = None
     class_homework: str | None = None

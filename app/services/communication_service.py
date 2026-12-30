@@ -109,7 +109,7 @@ async def get_session_entries(
         .where(CommunicationSessionStudent.student_id == student_id)
         .join(CommunicationSessionStudent.session)
         .join(CommunicationCourseSession.course)
-        .where(Course.is_teaching == True)
+        .where(Course.is_teaching == True, CommunicationCourseSession.is_published == True)
         .options(
             selectinload(CommunicationSessionStudent.session)
             .selectinload(CommunicationCourseSession.course)
@@ -212,6 +212,7 @@ async def get_session_weekly(
                 CommunicationSessionStudent.reschedule_date.between(week_start, week_end),
             ),
             Course.is_teaching == True,
+            CommunicationCourseSession.is_published == True,
         )
         .order_by(CommunicationCourseSession.entry_date)
     )
@@ -274,7 +275,7 @@ async def submit_session_feedback(
         .options(selectinload(CommunicationSessionStudent.session))
     )
     record = result.scalar_one_or_none()
-    if not record:
+    if not record or (record.session and not record.session.is_published):
         raise NotFoundException("Communication entry")
 
     if record.parent_signed:

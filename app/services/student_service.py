@@ -387,7 +387,10 @@ async def get_my_score_history(db: AsyncSession, user_id: int, student_id: int |
         )
         session_result = await db.execute(
             select(CommunicationCourseSession)
-            .where(CommunicationCourseSession.course_id == course.id)
+            .where(
+                CommunicationCourseSession.course_id == course.id,
+                CommunicationCourseSession.is_published == True,
+            )
             .options(selectinload(CommunicationCourseSession.student_records))
             .order_by(CommunicationCourseSession.entry_date.asc())
         )

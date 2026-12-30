@@ -760,11 +760,22 @@ async def list_sessions(
     )
     items = []
     for s in sessions:
-        cnt_result = await db.execute(
-            select(CommunicationSessionStudent.student_id)
-            .where(CommunicationSessionStudent.session_id == s.id)
-        )
-        student_count = sum(1 for sid in cnt_result.scalars().all() if sid in enrolled_ids)
+        if s.draft_payload:
+            try:
+                draft_students = json.loads(s.draft_payload).get("students")
+            except json.JSONDecodeError:
+                draft_students = None
+        else:
+            draft_students = None
+        if draft_students is not None:
+            student_ids = [sd.get("student_id") for sd in draft_students]
+        else:
+            cnt_result = await db.execute(
+                select(CommunicationSessionStudent.student_id)
+                .where(CommunicationSessionStudent.session_id == s.id)
+            )
+            student_ids = cnt_result.scalars().all()
+        student_count = sum(1 for sid in student_ids if sid in enrolled_ids)
         items.append(SessionListItem(
             id=s.id,
             course_id=s.course_id,
@@ -869,6 +880,39 @@ async def _apply_session_content(db: AsyncSession, session, data) -> None:
         await _replace_student_records(db, session, data)
 
 
+def _user_account(user) -> str:
+    if user is None:
+        return "system"
+    account = getattr(user, "username", None) or getattr(user, "email", None)
+    return account or f"id={getattr(user, 'id', None)}"
+
+
+def _log_publish(user, session: CommunicationCourseSession, student_count: int) -> None:
+    logger.info(
+        "[聯絡簿發送] 老師已確認發送 | 帳號=%s | session_id=%s | course_id=%s | entry_date=%s | 學生數=%s",
+        _user_account(user), session.id, session.course_id, session.entry_date, student_count,
+    )
+
+
+def _draft_updates(data, exclude_unset: bool = True) -> dict:
+    updates = data.model_dump(mode="json", exclude_unset=exclude_unset)
+    for key in ("course_id", "entry_date", "publish"):
+        updates.pop(key, None)
+    return updates
+
+
+def _save_draft(session: CommunicationCourseSession, updates: dict) -> None:
+    """草稿只寫 draft_payload，不動家長可見的正式欄位與學生紀錄。"""
+    current = {}
+    if session.draft_payload:
+        try:
+            current = json.loads(session.draft_payload)
+        except json.JSONDecodeError:
+            current = {}
+    current.update(updates)
+    session.draft_payload = json.dumps(current, ensure_ascii=False)
+
+
 @router.post("/communication-sessions", response_model=SessionResponse, status_code=201)
 async def create_session(
     data: SessionCreateRequest,
@@ -889,9 +933,30 @@ async def create_session(
         if not existing.punch_generated:
             raise HTTPException(status_code=409, detail="此課程在此日期已有聯絡簿記錄")
         # 打卡已自動建立此堂課的列：老師填寫內容時直接補上，不覆蓋打卡
-        await _apply_session_content(db, existing, data)
-        await db.commit()
+        if data.publish:
+            await _apply_session_content(db, existing, data)
+            existing.is_published = True
+            existing.draft_payload = None
+            await db.commit()
+            _log_publish(current_user, existing, len(data.students or []))
+        else:
+            _save_draft(existing, _draft_updates(data, exclude_unset=False))
+            await db.commit()
         return await _build_session_response(db, existing.id)
+
+    if not data.publish:
+        session = CommunicationCourseSession(
+            course_id=data.course_id,
+            entry_date=data.entry_date,
+            is_published=False,
+            draft_payload=json.dumps(
+                _draft_updates(data, exclude_unset=False), ensure_ascii=False
+            ),
+        )
+        db.add(session)
+        await db.commit()
+        await db.refresh(session)
+        return await _build_session_response(db, session.id)
 
     session = CommunicationCourseSession(
         course_id=data.course_id,
@@ -903,12 +968,14 @@ async def create_session(
         class_exam_today=data.class_exam_today,
         class_announcements=data.class_announcements,
         exam_columns=_exam_columns_json(data.exam_columns),
+        is_published=True,
     )
     db.add(session)
     await db.flush()
     _add_student_records(db, session, data)
     await db.commit()
     await db.refresh(session)
+    _log_publish(current_user, session, len(data.students or []))
     return await _build_session_response(db, session.id)
 
 
@@ -938,9 +1005,18 @@ async def update_session(
 
     if data.entry_date is not None:
         session.entry_date = data.entry_date
-    await _apply_session_content(db, session, data)
+    if data.publish:
+        await _apply_session_content(db, session, data)
+        session.is_published = True
+        session.draft_payload = None
+    else:
+        updates = _draft_updates(data)
+        if updates:
+            _save_draft(session, updates)
 
     await db.commit()
+    if data.publish:
+        _log_publish(current_user, session, len(data.students or []))
     return await _build_session_response(db, session_id)
 
 
@@ -975,11 +1051,20 @@ async def sync_session_enrolled(
             )
         ).scalars().all()
     )
+    added_ids = []
     for student_id in enrolled_ids:
         if student_id not in existing_ids:
             db.add(CommunicationSessionStudent(
                 session_id=session.id, student_id=student_id
             ))
+            added_ids.append(student_id)
+    if added_ids and session.is_published:
+        logger.warning(
+            "[聯絡簿風險] 已發布聯絡簿同步選課名單，新增學生的空白紀錄可能提前顯示於家長端"
+            " | 帳號=%s | session_id=%s | course_id=%s | entry_date=%s | 新增學生=%s | 有待發送草稿=%s",
+            _user_account(current_user), session.id, session.course_id,
+            session.entry_date, added_ids, bool(session.draft_payload),
+        )
 
     await db.commit()
     return await _build_session_response(db, session_id)
@@ -1006,6 +1091,7 @@ async def delete_session(
 async def _session_punch_map(
     db: AsyncSession,
     session: CommunicationCourseSession,
+    extra_dates: set[date] | None = None,
 ) -> dict[tuple[int, date], ClassAttendance]:
     """本堂課的逐課打卡索引：(student_id, attendance_date) → 記錄，
     只有存在打卡時間的才納入（打卡值優先）。"""
@@ -1013,6 +1099,8 @@ async def _session_punch_map(
     for sr in session.student_records:
         if sr.reschedule_date:
             dates.add(sr.reschedule_date)
+    if extra_dates:
+        dates.update(extra_dates)
     rows = (
         await db.execute(
             select(ClassAttendance)
@@ -1071,6 +1159,14 @@ async def _session_leave_map(
     return result
 
 
+_DRAFT_STUDENT_FIELDS = (
+    "arrival_time", "departure_time", "progress", "homework", "vocab",
+    "exam_scope", "exam_today", "announcements", "handout_status",
+    "homework_material", "homework_workbook", "exam_score", "custom_scores",
+    "tutoring_attendance", "reschedule_date", "notes",
+)
+
+
 async def _build_session_response(db: AsyncSession, session_id: int) -> SessionResponse:
     result = await db.execute(
         select(CommunicationCourseSession)
@@ -1084,8 +1180,32 @@ async def _build_session_response(db: AsyncSession, session_id: int) -> SessionR
     if not session:
         raise HTTPException(status_code=404, detail="找不到此聯絡簿記錄")
 
+    draft = None
+    if session.draft_payload:
+        try:
+            draft = json.loads(session.draft_payload)
+        except json.JSONDecodeError:
+            draft = None
+
     exam_cols = _parse_exam_columns(session.exam_columns)
-    punch_map = await _session_punch_map(db, session)
+    if draft is not None and "exam_columns" in draft:
+        exam_cols = [
+            ExamColumnDef(
+                name=c.get("name", ""),
+                display_order=c.get("display_order", 0),
+            )
+            for c in (draft.get("exam_columns") or [])
+        ]
+    draft_students = draft.get("students") if draft is not None else None
+    extra_dates: set[date] = set()
+    for sd in draft_students or []:
+        raw = sd.get("reschedule_date")
+        if raw:
+            try:
+                extra_dates.add(date.fromisoformat(raw))
+            except ValueError:
+                pass
+    punch_map = await _session_punch_map(db, session, extra_dates)
     leave_map = await _session_leave_map(db, session)
     # 名單規則（12/19 客戶確認）：
     # - 過去日期 → 固定存檔當下的名單，不隨選課管理增減
@@ -1103,7 +1223,8 @@ async def _build_session_response(db: AsyncSession, session_id: int) -> SessionR
     ).scalars().all()
     enroll_order = {sid: i for i, sid in enumerate(enroll_ids)}
     enrolled_ids = set(enroll_ids) if not frozen else None
-    students = []
+    students_by_id: dict[int, dict] = {}
+    order: list[int] = []
     # 學生排序跟選課管理一致；已不在名單的舊學生排最後（保留原順序）
     for sr in sorted(
         session.student_records,
@@ -1131,56 +1252,144 @@ async def _build_session_response(db: AsyncSession, session_id: int) -> SessionR
             if punch and punch.last_punch is not None
             else sr.departure_time
         )
-        students.append(StudentSessionResponse(
-            id=sr.id,
-            student_id=sr.student_id,
-            student_name=sr.student.student_name if sr.student else "",
-            remark=sr.student.remark if sr.student else None,
-            arrival_time=arrival_time,
-            departure_time=departure_time,
-            progress=sr.progress,
-            homework=sr.homework,
-            vocab=sr.vocab,
-            exam_scope=sr.exam_scope,
-            exam_today=sr.exam_today,
-            announcements=sr.announcements,
-            handout_status=sr.handout_status,
-            homework_material=sr.homework_material,
-            homework_workbook=sr.homework_workbook,
-            exam_score=sr.exam_score,
-            custom_scores=custom_scores,
-            tutoring_attendance=sr.tutoring_attendance,
-            reschedule_date=sr.reschedule_date,
-            notes=sr.notes,
-            parent_feedback=sr.parent_feedback,
-            parent_signed=sr.parent_signed,
-            parent_signed_at=sr.parent_signed_at,
-            leave_status=leave.status if leave else None,
-            leave_type=leave.leave_type if leave else None,
-            leave_reason=leave.reason if leave else None,
-            makeup_date=makeup.makeup_date if makeup else None,
-            makeup_room=makeup.classroom if makeup else None,
-            makeup_start=(
+        students_by_id[sr.student_id] = {
+            "id": sr.id,
+            "student_id": sr.student_id,
+            "student_name": sr.student.student_name if sr.student else "",
+            "remark": sr.student.remark if sr.student else None,
+            "arrival_time": arrival_time,
+            "departure_time": departure_time,
+            "progress": sr.progress,
+            "homework": sr.homework,
+            "vocab": sr.vocab,
+            "exam_scope": sr.exam_scope,
+            "exam_today": sr.exam_today,
+            "announcements": sr.announcements,
+            "handout_status": sr.handout_status,
+            "homework_material": sr.homework_material,
+            "homework_workbook": sr.homework_workbook,
+            "exam_score": sr.exam_score,
+            "custom_scores": custom_scores,
+            "tutoring_attendance": sr.tutoring_attendance,
+            "reschedule_date": sr.reschedule_date,
+            "notes": sr.notes,
+            "parent_feedback": sr.parent_feedback,
+            "parent_signed": sr.parent_signed,
+            "parent_signed_at": sr.parent_signed_at,
+            "leave_status": leave.status if leave else None,
+            "leave_type": leave.leave_type if leave else None,
+            "leave_reason": leave.reason if leave else None,
+            "makeup_date": makeup.makeup_date if makeup else None,
+            "makeup_room": makeup.classroom if makeup else None,
+            "makeup_start": (
                 makeup.start_time.strftime("%H:%M")
                 if makeup and makeup.start_time
                 else None
             ),
-            makeup_end=(
+            "makeup_end": (
                 makeup.end_time.strftime("%H:%M") if makeup and makeup.end_time else None
             ),
-        ))
+        }
+        order.append(sr.student_id)
+
+    if draft_students is not None:
+        missing_ids = [
+            sd["student_id"]
+            for sd in draft_students
+            if sd.get("student_id") is not None
+            and sd["student_id"] not in students_by_id
+            and (enrolled_ids is None or sd["student_id"] in enrolled_ids)
+        ]
+        missing_students = {}
+        if missing_ids:
+            rows = (
+                await db.execute(select(Student).where(Student.id.in_(missing_ids)))
+            ).scalars().all()
+            missing_students = {s.id: s for s in rows}
+        for sd in draft_students:
+            sid = sd.get("student_id")
+            if sid is None:
+                continue
+            if sid not in students_by_id:
+                if enrolled_ids is not None and sid not in enrolled_ids:
+                    continue
+                student = missing_students.get(sid)
+                reschedule = None
+                if sd.get("reschedule_date"):
+                    try:
+                        reschedule = date.fromisoformat(sd["reschedule_date"])
+                    except ValueError:
+                        reschedule = None
+                punch = None
+                for day in (reschedule or session.entry_date, session.entry_date):
+                    punch = punch_map.get((sid, day))
+                    if punch:
+                        break
+                leave_entry = leave_map.get(sid)
+                leave = leave_entry[0] if leave_entry else None
+                makeup = leave_entry[1] if leave_entry else None
+                students_by_id[sid] = {
+                    "id": 0,
+                    "student_id": sid,
+                    "student_name": student.student_name if student else "",
+                    "remark": student.remark if student else None,
+                    "arrival_time": (
+                        _fmt_punch_hhmm(punch.first_punch)
+                        if punch and punch.first_punch is not None
+                        else None
+                    ),
+                    "departure_time": (
+                        _fmt_punch_hhmm(punch.last_punch)
+                        if punch and punch.last_punch is not None
+                        else None
+                    ),
+                    "parent_feedback": None,
+                    "parent_signed": False,
+                    "parent_signed_at": None,
+                    "leave_status": leave.status if leave else None,
+                    "leave_type": leave.leave_type if leave else None,
+                    "leave_reason": leave.reason if leave else None,
+                    "makeup_date": makeup.makeup_date if makeup else None,
+                    "makeup_room": makeup.classroom if makeup else None,
+                    "makeup_start": (
+                        makeup.start_time.strftime("%H:%M")
+                        if makeup and makeup.start_time
+                        else None
+                    ),
+                    "makeup_end": (
+                        makeup.end_time.strftime("%H:%M")
+                        if makeup and makeup.end_time
+                        else None
+                    ),
+                }
+                order.append(sid)
+            row = students_by_id[sid]
+            for key in _DRAFT_STUDENT_FIELDS:
+                if key in sd:
+                    row[key] = sd[key]
+        order.sort(key=lambda sid: enroll_order.get(sid, len(enroll_order)))
+
+    students = [StudentSessionResponse(**students_by_id[sid]) for sid in order]
+    session_fields = {
+        "tutoring_threshold": session.tutoring_threshold,
+        "class_progress": session.class_progress,
+        "class_homework": session.class_homework,
+        "class_exam_scope": session.class_exam_scope,
+        "class_exam_today": session.class_exam_today,
+        "class_announcements": session.class_announcements,
+    }
+    if draft is not None:
+        for key in session_fields:
+            if key in draft:
+                session_fields[key] = draft[key]
 
     return SessionResponse(
         id=session.id,
         course_id=session.course_id,
         entry_date=session.entry_date,
         punch_generated=session.punch_generated,
-        tutoring_threshold=session.tutoring_threshold,
-        class_progress=session.class_progress,
-        class_homework=session.class_homework,
-        class_exam_scope=session.class_exam_scope,
-        class_exam_today=session.class_exam_today,
-        class_announcements=session.class_announcements,
+        is_published=session.is_published,
+        **session_fields,
         exam_columns=exam_cols,
         students=students,
         enrolled_count=len(enroll_ids),
