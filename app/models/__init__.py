@@ -23,6 +23,7 @@ from app.models.branch import Branch
 from app.models.communication_session import CommunicationCourseSession, CommunicationSessionStudent
 from app.models.attendance import AttendanceDaily, ClassAttendance, PunchRawEvent
 from app.models.site_setting import SiteSetting
+from app.models.meal import MealItem, MealDailyMenu, MealOrder, MealTopup, MealLock, MealRoster, MealSetting
 
 __all__ = [
     "User",
@@ -53,4 +54,11 @@ __all__ = [
     "ClassAttendance",
     "PunchRawEvent",
     "SiteSetting",
+    "MealItem",
+    "MealDailyMenu",
+    "MealOrder",
+    "MealTopup",
+    "MealLock",
+    "MealRoster",
+    "MealSetting",
 ]

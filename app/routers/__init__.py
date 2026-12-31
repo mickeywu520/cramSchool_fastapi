@@ -17,6 +17,7 @@ from app.routers.settings import router as settings_router
 from app.routers.upload import router as upload_router
 from app.routers.punch import router as punch_router
 from app.routers.hr import router as hr_router
+from app.routers.meal import router as meal_router
 
 routers = [
     admin_router,
@@ -36,4 +37,5 @@ routers = [
     upload_router,
     punch_router,
     hr_router,
+    meal_router,
 ]

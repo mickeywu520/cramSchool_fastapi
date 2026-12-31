@@ -276,6 +276,7 @@ async def _generate_tokens(db: AsyncSession, user: User) -> dict:
     user_info = {
         "id": user.id,
         "email": user.email,
+        "username": user.username,
         "role": user.role,
         "auth_provider": user.auth_provider,
     }

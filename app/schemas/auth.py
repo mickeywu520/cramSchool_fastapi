@@ -72,6 +72,7 @@ class TokenResponse(BaseModel):
 class UserInfo(BaseModel):
     id: int
     email: str | None = None
+    username: str | None = None
     role: str
     auth_provider: str | None = None
     student_id: int | None = None
