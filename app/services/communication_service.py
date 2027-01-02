@@ -67,20 +67,28 @@ async def _active_enrollment_dates(
     return result
 
 
+def _percentile_discrete(sorted_values: list[float], p: float) -> float:
+    """離散百分位（1/3 客戶提供算法）：位置為 n*p，整數取相鄰平均，否則取無條件進位該位。"""
+    n = len(sorted_values)
+    pos = n * p
+    if pos.is_integer():
+        idx = int(pos) - 1
+        if idx + 1 < n:
+            return (sorted_values[idx] + sorted_values[idx + 1]) / 2
+        return float(sorted_values[idx])
+    return float(sorted_values[math.ceil(pos) - 1])
+
+
 def calculate_score_standards(scores: list[float]) -> dict[str, float] | None:
-    """五項成績指標：頂標／前標／均標／後標／底標（12/31 客戶提供算法）。"""
-    valid = sorted((s for s in scores if s is not None), reverse=True)
+    """三項成績指標：高標（PR75）／均標（全班平均）／低標（PR25）。"""
+    valid = sorted(s for s in scores if s is not None)
     n = len(valid)
     if n == 0:
         return None
-    k25 = math.ceil(n * 0.25)
-    k50 = math.ceil(n * 0.5)
     return {
-        "top": round(sum(valid[:k25]) / k25, 1),
-        "front": round(sum(valid[:k50]) / k50, 1),
+        "high": round(_percentile_discrete(valid, 0.75), 1),
         "average": round(sum(valid) / n, 1),
-        "rear": round(sum(valid[-k50:]) / k50, 1),
-        "bottom": round(sum(valid[-k25:]) / k25, 1),
+        "low": round(_percentile_discrete(valid, 0.25), 1),
     }
 
 
@@ -89,16 +97,11 @@ def classify_score(
 ) -> tuple[str | None, float | None]:
     if score is None or standards is None:
         return None, None
-    for label, key in (
-        ("頂標", "top"),
-        ("前標", "front"),
-        ("均標", "average"),
-        ("後標", "rear"),
-        ("底標", "bottom"),
-    ):
-        if score >= standards[key]:
-            return label, standards[key]
-    return "底標", standards["bottom"]
+    if score >= standards["high"]:
+        return "高標", standards["high"]
+    if score >= standards["average"]:
+        return "均標", standards["average"]
+    return "低標", standards["low"]
 
 
 async def get_session_entries(
